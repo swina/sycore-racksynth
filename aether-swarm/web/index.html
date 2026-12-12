@@ -61,8 +61,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 24px;
-      padding: 0 20px;
+      gap: 16px;
+      padding: 0 18px;
       background: var(--bg-panel);
       border-bottom: 1px solid var(--border-hairline);
     }
@@ -84,14 +84,19 @@
     .topbar-controls {
       display: flex;
       align-items: center;
-      gap: 16px;
+      gap: 12px;
       min-width: 0;
     }
 
-    .midi-group {
+    .io-group {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .io-group.hidden {
+      display: none;
     }
 
     .field-label {
@@ -104,9 +109,9 @@
 
     .select-input {
       height: 30px;
-      min-width: 170px;
-      max-width: 240px;
-      padding: 0 10px;
+      min-width: 145px;
+      max-width: 210px;
+      padding: 0 8px;
       background: var(--bg-surface);
       border: 1px solid var(--border-hairline);
       border-radius: var(--radius-sm);
@@ -126,7 +131,7 @@
     .topbar-actions {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       flex-shrink: 0;
     }
 
@@ -135,8 +140,8 @@
       align-items: center;
       justify-content: center;
       gap: 6px;
-      height: 32px;
-      padding: 0 14px;
+      height: 30px;
+      padding: 0 12px;
       border-radius: var(--radius-sm);
       border: 1px solid var(--border-hairline);
       background: var(--bg-surface);
@@ -687,12 +692,16 @@
       color: #fcd34d;
     }
 
-    @media (max-width: 980px) {
+    @media (max-width: 1040px) {
       .workspace {
         grid-template-columns: 290px 1fr;
       }
       .keyboard-deck {
         grid-template-columns: 185px 1fr;
+      }
+      .select-input {
+        min-width: 115px;
+        max-width: 155px;
       }
     }
   </style>
@@ -704,13 +713,20 @@
       <div class="brand-title">AETHER<span>-SWARM</span></div>
 
       <div class="topbar-controls">
-        <div class="midi-group">
+        <div id="audioOutGroup" class="io-group hidden">
+          <label for="audioPortSelect" class="field-label">AUDIO OUT</label>
+          <select id="audioPortSelect" class="select-input" aria-label="Native Audio Output Device">
+            <option value="">Default Audio Device</option>
+          </select>
+        </div>
+
+        <div class="io-group">
           <label for="midiPortSelect" class="field-label">MIDI IN</label>
           <select id="midiPortSelect" class="select-input" aria-label="MIDI Input Device">
             <option value="all">All MIDI Inputs (Scanning...)</option>
           </select>
         </div>
-        <button id="midiRefreshBtn" class="btn" type="button" title="Rescan WebMIDI Ports">Rescan</button>
+        <button id="midiRefreshBtn" class="btn" type="button" title="Rescan MIDI Ports">Rescan</button>
       </div>
 
       <div class="topbar-actions">
@@ -726,7 +742,7 @@
       <aside class="control-column" aria-label="Swarm Physical Parameters">
         <div class="section-header">
           <span class="section-title">Physical Field Macros</span>
-          <span class="section-meta" id="presetNameMeta">CUSTOM FIELD</span>
+          <span class="section-meta" id="presetNameMeta">CRYSTAL BELL</span>
         </div>
 
         <div class="preset-row" role="group" aria-label="Swarm States">
@@ -882,7 +898,7 @@
           <span class="octave-readout" id="octaveReadout">C4 – C5</span>
           <button id="octUpBtn" class="btn" type="button" style="flex:1;height:28px;">Oct + (X)</button>
         </div>
-        <div class="midi-activity" id="midiStatusText">WebMIDI: Waiting for ports · CC1 Temp · CC74 Morph · PB Gravity</div>
+        <div class="midi-activity" id="midiStatusText">MIDI: Waiting for ports · CC1 Temp · CC74 Morph · PB Gravity</div>
       </div>
 
       <div class="keys-wrapper" id="virtualKeyboard" role="group" aria-label="Virtual Polyphonic Keyboard"></div>
@@ -892,6 +908,21 @@
   <script>
     (() => {
       'use strict';
+
+      // =======================================================================
+      // 0. TAURI NATIVE RUST DSP BRIDGE DETECTION
+      // =======================================================================
+      const tauriCore = window.__TAURI__ && window.__TAURI__.core ? window.__TAURI__.core : null;
+      const tauriEvent = window.__TAURI__ && window.__TAURI__.event ? window.__TAURI__.event : null;
+      const IS_NATIVE_RUST = Boolean(tauriCore && typeof tauriCore.invoke === 'function');
+
+      function nativeInvoke(cmd, args) {
+        if (!IS_NATIVE_RUST) return Promise.resolve(null);
+        return tauriCore.invoke(cmd, args).catch(() => null);
+      }
+
+      const AUDIO_STORAGE_KEY = 'aether_swarm_audio_out';
+      const MIDI_STORAGE_KEY = 'aether_swarm_midi_in';
 
       // =======================================================================
       // 1. CONSTANTS, PRESETS & MUSICAL UTILITIES
@@ -975,8 +1006,6 @@
         return a + (b - a) * t;
       }
 
-      // Compute acoustic body resonator parameters across 0..1 Material Morph:
-      // 0.0 = Warm Wood -> 0.5 = Tuned Membrane -> 1.0 = Glass / Metal
       function computeMaterialParams(morph) {
         const m = clamp(morph, 0, 1);
         let r1 = 1.0, r2, r3, q, feedback, dampHz, fmRatio;
@@ -1013,7 +1042,7 @@
       // =======================================================================
       const state = {
         gravity: 0.58,
-        pitchBendOffset: 0.0, // -1..+1 modulates Gravity in real time
+        pitchBendOffset: 0.0,
         temperature: 0.24,
         friction: 0.36,
         collisionFm: 0.54,
@@ -1025,22 +1054,49 @@
         attractorY: 0.0,
         draggingCanvas: false,
 
-        octave: 4, // C4 = MIDI 60
+        octave: 4,
         droneHold: false,
         sustainPedal: false,
+        nativeMuted: false,
 
-        // Active polyphonic notes: Map<midiNote, { velocity: number, held: boolean }>
         notes: new Map(),
         activeNoteList: [],
         resonatorRootFreq: 261.63,
 
         midiAccess: null,
+        nativeMidiDevices: [],
         selectedMidiPortId: 'all',
-        lastMidiEvent: '',
+        savedMidiPortName: null,
+
+        nativeWaveform: new Float32Array(128),
+        nativeSnapshotInFlight: false,
+        nativeAudioInfo: null,
       };
 
+      // Load persisted MIDI IN selection
+      try {
+        const savedMidi = JSON.parse(localStorage.getItem(MIDI_STORAGE_KEY) || 'null');
+        if (savedMidi && typeof savedMidi === 'object') {
+          if (typeof savedMidi.id === 'string') state.selectedMidiPortId = savedMidi.id;
+          if (typeof savedMidi.name === 'string') state.savedMidiPortName = savedMidi.name;
+        }
+      } catch {
+        // Ignore storage errors
+      }
+
+      function persistMidiSelection() {
+        try {
+          localStorage.setItem(
+            MIDI_STORAGE_KEY,
+            JSON.stringify({ id: state.selectedMidiPortId, name: state.savedMidiPortName })
+          );
+        } catch {
+          // Ignore storage errors
+        }
+      }
+
       // =======================================================================
-      // 3. PHYSICAL SWARM ENGINE (32 AGENTS, ZERO-ALLOCATION HOT LOOP)
+      // 3. PHYSICAL SWARM STATE (32 AGENTS, ZERO-ALLOCATION RENDER POOL)
       // =======================================================================
       const agents = [];
       for (let i = 0; i < AGENT_COUNT; i++) {
@@ -1059,7 +1115,7 @@
           y,
           vx: -Math.sin(angle) * 0.28,
           vy: Math.cos(angle) * 0.28,
-          mass: 0.75 + ((i * 37) % 100) / 115, // 0.75..1.62
+          mass: 0.75 + ((i * 37) % 100) / 115,
           charge: i % 2 === 0 ? 1 : -1,
           note: 60,
           baseFreq: 261.63,
@@ -1069,11 +1125,10 @@
           trailX,
           trailY,
           trailHead: 0,
-          voice: null, // populated when AudioContext starts
+          voice: null,
         });
       }
 
-      // Reusable collision pair buffer for zero-GC rendering
       const MAX_LINKS = 256;
       const linkA = new Uint8Array(MAX_LINKS);
       const linkB = new Uint8Array(MAX_LINKS);
@@ -1086,31 +1141,29 @@
         const count = list.length;
 
         if (count === 0) {
-          for (let i = 0; i < AGENT_COUNT; i++) {
-            agents[i].velocity = 0;
-          }
+          for (let i = 0; i < AGENT_COUNT; i++) agents[i].velocity = 0;
           return;
         }
 
-        // Update acoustic body root frequency to lowest active note (clamped musically)
         let lowest = 127;
         for (let k = 0; k < count; k++) {
           if (list[k][0] < lowest) lowest = list[k][0];
         }
         state.resonatorRootFreq = clamp(midiToFreq(lowest), 55, 880);
 
-        // Distribute the 32 agents evenly across all sounding notes
         for (let i = 0; i < AGENT_COUNT; i++) {
           const entry = list[i % count];
-          const noteNum = entry[0];
-          const vel = entry[1].velocity;
-          agents[i].note = noteNum;
-          agents[i].baseFreq = midiToFreq(noteNum);
-          agents[i].velocity = vel;
+          agents[i].note = entry[0];
+          agents[i].baseFreq = midiToFreq(entry[0]);
+          agents[i].velocity = entry[1].velocity;
         }
       }
 
       function injectSwarmImpulse(strength = 0.65) {
+        if (IS_NATIVE_RUST) {
+          void nativeInvoke('swarm_inject_impulse', { strength });
+          return;
+        }
         for (let i = 0; i < AGENT_COUNT; i++) {
           const a = agents[i];
           const ang = Math.random() * Math.PI * 2;
@@ -1121,8 +1174,31 @@
         }
       }
 
+      function pushNativeMacros() {
+        if (!IS_NATIVE_RUST) return;
+        void nativeInvoke('swarm_set_macros', {
+          macros: {
+            gravity: state.gravity,
+            temperature: state.temperature,
+            friction: state.friction,
+            collisionFm: state.collisionFm,
+            material: state.material,
+            bodyMix: state.bodyMix,
+            masterGain: state.masterGain,
+          },
+        });
+      }
+
+      function pushNativeAttractor() {
+        if (!IS_NATIVE_RUST) return;
+        void nativeInvoke('swarm_set_attractor', {
+          x: state.attractorX,
+          y: state.attractorY,
+        });
+      }
+
       // =======================================================================
-      // 4. WEB AUDIO DSP ENGINE (32 MICRO-VOICES + 3-BAND ACOUSTIC RESONATOR)
+      // 4. WEB AUDIO DSP ENGINE (STANDALONE BROWSER FALLBACK)
       // =======================================================================
       const audio = {
         ctx: null,
@@ -1149,10 +1225,15 @@
       }
 
       function initAudioEngine() {
+        if (IS_NATIVE_RUST) {
+          state.nativeMuted = false;
+          void nativeInvoke('swarm_set_muted', { muted: false });
+          updateAudioButton();
+          return;
+        }
+
         if (audio.ctx) {
-          if (audio.ctx.state === 'suspended') {
-            audio.ctx.resume();
-          }
+          if (audio.ctx.state === 'suspended') audio.ctx.resume();
           audio.running = true;
           updateAudioButton();
           return;
@@ -1164,7 +1245,6 @@
         const ctx = new AudioCtx({ latencyHint: 'interactive' });
         const now = ctx.currentTime;
 
-        // Swarm bus -> gentle organic waveshaper -> splits into Dry + 3-Band Resonator Bank
         const swarmBus = ctx.createGain();
         swarmBus.gain.setValueAtTime(0.85, now);
 
@@ -1193,7 +1273,6 @@
         waveshaper.connect(dryGain);
         dryGain.connect(masterGain);
 
-        // 3 Parallel Bandpass + Comb Feedback Acoustic Body Resonators
         const mat = computeMaterialParams(state.material);
         const resonators = [];
 
@@ -1220,8 +1299,6 @@
           const bandPan = ctx.createStereoPanner();
           bandPan.pan.setValueAtTime(b === 0 ? 0 : b === 1 ? -0.42 : 0.42, now);
 
-          // Topology: waveshaper -> bp -> delay -> damp -> fbGain -> bp (controlled comb/modal feedback)
-          //                        bp + delay -> bandOut -> bandPan -> wetGain
           waveshaper.connect(bp);
           bp.connect(delay);
           delay.connect(damp);
@@ -1241,7 +1318,6 @@
         compressor.connect(analyser);
         analyser.connect(ctx.destination);
 
-        // Pre-allocate all 32 physical micro-voices
         for (let i = 0; i < AGENT_COUNT; i++) {
           const agent = agents[i];
           const carrier = ctx.createOscillator();
@@ -1250,7 +1326,6 @@
           const voiceGain = ctx.createGain();
           const panner = ctx.createStereoPanner();
 
-          // Alternate pure sine & warm triangle carriers across the swarm for organic harmonic texture
           carrier.type = i % 3 === 0 ? 'triangle' : 'sine';
           mod.type = 'sine';
 
@@ -1289,6 +1364,7 @@
       }
 
       function ensureAudioResumed() {
+        if (IS_NATIVE_RUST) return;
         if (!audio.ctx) {
           initAudioEngine();
         } else if (audio.ctx.state === 'suspended') {
@@ -1300,6 +1376,10 @@
       }
 
       function syncGlobalAudioParams(immediate = false) {
+        if (IS_NATIVE_RUST) {
+          pushNativeMacros();
+          return;
+        }
         if (!audio.ctx) return;
         const now = audio.ctx.currentTime;
         const tau = immediate ? 0.005 : 0.035;
@@ -1327,6 +1407,13 @@
       // 5. NOTE CONTROL (POLYPHONIC + DRONE/HOLD + SUSTAIN)
       // =======================================================================
       function triggerNoteOn(midiNote, velocity = 0.85) {
+        if (IS_NATIVE_RUST) {
+          void nativeInvoke('swarm_note_on', { note: midiNote, velocity: clamp(velocity, 0.15, 1.0) });
+          state.notes.set(midiNote, { velocity: clamp(velocity, 0.15, 1.0), held: true });
+          updateKeyboardVisuals();
+          return;
+        }
+
         ensureAudioResumed();
         const existing = state.notes.get(midiNote);
         state.notes.set(midiNote, { velocity: clamp(velocity, 0.15, 1.0), held: true });
@@ -1334,13 +1421,21 @@
         syncGlobalAudioParams(false);
 
         if (!existing) {
-          // Give newly excited swarm agents a kinetic burst proportional to note velocity
           injectSwarmImpulse(0.32 + velocity * 0.48);
         }
         updateKeyboardVisuals();
       }
 
       function triggerNoteOff(midiNote) {
+        if (IS_NATIVE_RUST) {
+          void nativeInvoke('swarm_note_off', { note: midiNote });
+          if (!state.droneHold && !state.sustainPedal) {
+            state.notes.delete(midiNote);
+            updateKeyboardVisuals();
+          }
+          return;
+        }
+
         const entry = state.notes.get(midiNote);
         if (!entry) return;
 
@@ -1374,7 +1469,11 @@
         state.droneHold = false;
         state.sustainPedal = false;
         state.notes.clear();
-        reassignAgentsToNotes();
+        if (IS_NATIVE_RUST) {
+          void nativeInvoke('swarm_all_notes_off');
+        } else {
+          reassignAgentsToNotes();
+        }
         updateDroneButton();
         updateKeyboardVisuals();
       }
@@ -1382,9 +1481,15 @@
       function toggleDroneHold() {
         ensureAudioResumed();
         state.droneHold = !state.droneHold;
+        const base = (state.octave + 1) * 12;
+
+        if (IS_NATIVE_RUST) {
+          void nativeInvoke('swarm_set_drone_hold', { enabled: state.droneHold, baseNote: base });
+          updateDroneButton();
+          return;
+        }
+
         if (state.droneHold && state.notes.size === 0) {
-          // Seed a resonant C-G-D9 emergent chord if pressed with no notes held
-          const base = (state.octave + 1) * 12;
           state.notes.set(base, { velocity: 0.8, held: false });
           state.notes.set(base + 7, { velocity: 0.72, held: false });
           state.notes.set(base + 14, { velocity: 0.65, held: false });
@@ -1399,9 +1504,87 @@
       }
 
       // =======================================================================
-      // 6. PHYSICS STEP & AUDIO COUPLING
+      // 6. PHYSICS STEP (BROWSER FALLBACK) OR NATIVE RUST SNAPSHOT SYNC
       // =======================================================================
+      function pollNativeSnapshot() {
+        if (!IS_NATIVE_RUST || state.nativeSnapshotInFlight) return;
+        state.nativeSnapshotInFlight = true;
+        nativeInvoke('swarm_get_snapshot')
+          .then((snap) => {
+            if (!snap || !Array.isArray(snap.agents)) return;
+
+            for (let i = 0; i < Math.min(AGENT_COUNT, snap.agents.length); i++) {
+              const src = snap.agents[i];
+              const dst = agents[i];
+              dst.x = src.x;
+              dst.y = src.y;
+              dst.mass = src.mass;
+              dst.charge = src.charge;
+              dst.fmEnergy = src.fmEnergy;
+              dst.trailHead = (dst.trailHead + 1) % TRAIL_LEN;
+              dst.trailX[dst.trailHead] = src.x;
+              dst.trailY[dst.trailHead] = src.y;
+            }
+
+            const links = snap.links || [];
+            activeLinkCount = Math.min(MAX_LINKS, links.length);
+            for (let k = 0; k < activeLinkCount; k++) {
+              linkA[k] = links[k].a;
+              linkB[k] = links[k].b;
+              linkStrength[k] = links[k].strength;
+            }
+
+            if (Array.isArray(snap.waveform)) {
+              const len = Math.min(state.nativeWaveform.length, snap.waveform.length);
+              for (let i = 0; i < len; i++) {
+                state.nativeWaveform[i] = snap.waveform[i];
+              }
+            }
+
+            // Sync active notes from Rust DSP (includes hardware midir notes!)
+            const rustNotes = Array.isArray(snap.activeNotes) ? snap.activeNotes : [];
+            state.activeNoteList = rustNotes.map((n) => [n, { velocity: 0.85, held: true }]);
+            state.notes.clear();
+            for (let i = 0; i < rustNotes.length; i++) {
+              state.notes.set(rustNotes[i], { velocity: 0.85, held: true });
+            }
+            updateKeyboardVisuals();
+
+            // Sync hardware MIDI CC1 / CC74 / PitchBend changes back into sliders
+            let uiChanged = false;
+            if (Math.abs(snap.temperature - state.temperature) > 0.004) {
+              state.temperature = snap.temperature;
+              controls.temperature.value = String(Math.round(snap.temperature * 1000) / 10);
+              uiChanged = true;
+            }
+            if (Math.abs(snap.material - state.material) > 0.004) {
+              state.material = snap.material;
+              controls.material.value = String(Math.round(snap.material * 1000) / 10);
+              uiChanged = true;
+            }
+            if (Math.abs(snap.pitchBendOffset - state.pitchBendOffset) > 0.004) {
+              state.pitchBendOffset = snap.pitchBendOffset;
+              uiChanged = true;
+            }
+            if (snap.droneHold !== state.droneHold) {
+              state.droneHold = Boolean(snap.droneHold);
+              updateDroneButton();
+            }
+            if (uiChanged) {
+              updateMacroReadouts();
+            }
+          })
+          .finally(() => {
+            state.nativeSnapshotInFlight = false;
+          });
+      }
+
       function stepPhysicsAndAudio(dt) {
+        if (IS_NATIVE_RUST) {
+          pollNativeSnapshot();
+          return;
+        }
+
         const effGravity = clamp(state.gravity + state.pitchBendOffset * 0.48, 0.02, 1.25);
         const temp = state.temperature;
         const fric = state.friction;
@@ -1409,13 +1592,11 @@
         const ax = state.attractorX;
         const ay = state.attractorY;
 
-        // Damping per step: high friction settles quickly, low friction allows long orbits
         const damping = Math.exp(-(0.55 + fric * 6.2) * dt);
         const gravStrength = 0.55 + effGravity * 5.8;
         const brownian = temp * 5.4;
         const swirlStrength = 0.25 + (1 - effGravity) * 0.55;
 
-        // Reset link counters and decay collision FM energy
         activeLinkCount = 0;
         const fmDecay = Math.exp(-(3.2 + fric * 4.5) * dt);
         for (let i = 0; i < AGENT_COUNT; i++) {
@@ -1423,7 +1604,6 @@
           agents[i].fmEnergy *= fmDecay;
         }
 
-        // Pairwise repulsion, Boids cohesion/alignment, and collision FM detection
         for (let i = 0; i < AGENT_COUNT; i++) {
           const a = agents[i];
           for (let j = i + 1; j < AGENT_COUNT; j++) {
@@ -1433,7 +1613,6 @@
             const distSq = dx * dx + dy * dy + 0.00018;
             const dist = Math.sqrt(distSq);
 
-            // Soft-core repulsion prevents singularity collapse
             if (dist < REPULSION_DIST) {
               const rep = ((REPULSION_DIST - dist) / REPULSION_DIST) * 3.8;
               const nx = dx / dist;
@@ -1446,7 +1625,6 @@
               b.vy += (fy / b.mass) * dt;
             }
 
-            // Collision / FM energy transfer threshold
             if (dist < COLLISION_DIST) {
               const prox = 1 - dist / COLLISION_DIST;
               const relSpeed = Math.hypot(b.vx - a.vx, b.vy - a.vy);
@@ -1457,7 +1635,6 @@
               a.linkCount++;
               b.linkCount++;
 
-              // Subtle Boids velocity alignment within interaction neighborhood
               const align = 0.35 * dt;
               const avgVx = (a.vx + b.vx) * 0.5;
               const avgVy = (a.vy + b.vy) * 0.5;
@@ -1476,42 +1653,35 @@
           }
         }
 
-        // Integrate Newtonian Gravity + Orbital Swirl + Brownian Temperature + Friction
         const hasAudio = !!(audio.ctx && audio.running);
         const now = hasAudio ? audio.ctx.currentTime : 0;
         const mat = computeMaterialParams(state.material);
         const activeCount = state.activeNoteList.length;
         const voiceScale = activeCount > 0 ? 1 / Math.sqrt(AGENT_COUNT * 0.72) : 0;
 
-        // Release / attack smoothing time constants tied to FRICTION
         const attackTau = 0.025 + (1 - fric) * 0.055;
         const releaseTau = 0.08 + (1 - fric) * 0.95;
 
         for (let i = 0; i < AGENT_COUNT; i++) {
           const a = agents[i];
 
-          // Vector toward Attractor XY
           const toAx = ax - a.x;
           const toAy = ay - a.y;
           const distA = Math.sqrt(toAx * toAx + toAy * toAy + 0.0004);
 
-          // Gravitational pull + gentle orbital tangent (polarity flips spin direction)
           const pull = gravStrength * distA / a.mass;
           const tangentX = (-toAy / distA) * swirlStrength * a.charge * 0.32;
           const tangentY = (toAx / distA) * swirlStrength * a.charge * 0.32;
 
-          // Thermal Brownian micro-impulses
           const jitterX = (Math.random() - 0.5) * brownian;
           const jitterY = (Math.random() - 0.5) * brownian;
 
           a.vx += (toAx * pull + tangentX + jitterX) * dt;
           a.vy += (toAy * pull + tangentY + jitterY) * dt;
 
-          // Friction damping
           a.vx *= damping;
           a.vy *= damping;
 
-          // Speed cap for clean physical stability
           const speed = Math.hypot(a.vx, a.vy);
           if (speed > 2.4) {
             const s = 2.4 / speed;
@@ -1522,38 +1692,27 @@
           a.x += a.vx * dt;
           a.y += a.vy * dt;
 
-          // Elastic soft boundary containment inside [-0.96, 0.96]
           if (a.x > 0.96) { a.x = 0.96; a.vx *= -0.72; }
           else if (a.x < -0.96) { a.x = -0.96; a.vx *= -0.72; }
           if (a.y > 0.96) { a.y = 0.96; a.vy *= -0.72; }
           else if (a.y < -0.96) { a.y = -0.96; a.vy *= -0.72; }
 
-          // Store trajectory trail ring buffer
           a.trailHead = (a.trailHead + 1) % TRAIL_LEN;
           a.trailX[a.trailHead] = a.x;
           a.trailY[a.trailHead] = a.y;
 
-          // Drive micro-voice Web Audio nodes smoothly with setTargetAtTime
           if (hasAudio && a.voice) {
             const v = a.voice;
-
-            // Pitch drift & micro-detune proportional to attractor distance + Y velocity
-            // High GRAVITY tightens pitch focus; high TEMPERATURE widens harmonic cloud
             const focusFactor = 1.15 - effGravity * 0.85;
             const detuneCents = (
               (distA * 26 * a.charge * focusFactor) +
               (a.vy * 38 * (0.4 + temp * 1.4))
             );
             const targetFreq = clamp(a.baseFreq * Math.pow(2, detuneCents / 1200), 24, 14000);
-
-            // Modulator ratio subtly spreads with particle mass and material morph
             const modRatio = mat.fmRatio * (0.985 + (a.mass - 1.0) * 0.06);
             const modFreq = clamp(targetFreq * modRatio, 20, 18000);
-
-            // Dynamic FM Index driven by agent collisions + subtle kinetic shimmer
             const fmIndexHz = targetFreq * fmScale * (a.fmEnergy * 2.4 + speed * temp * 0.18);
 
-            // Voice amplitude: active note velocity modulated organically by kinetic proximity
             const proximityWeight = 0.62 + 0.38 * Math.exp(-distA * 1.35);
             const kineticBoost = 1.0 + Math.min(0.45, speed * 0.28 + a.fmEnergy * 0.25);
             const targetGain = activeCount > 0
@@ -1620,7 +1779,6 @@
       }
 
       function renderSwarmField() {
-        // Deep scientific obsidian backdrop
         sctx.fillStyle = '#07090e';
         sctx.fillRect(0, 0, canvasW, canvasH);
 
@@ -1629,7 +1787,6 @@
         const axPx = worldToScreenX(state.attractorX);
         const ayPx = worldToScreenY(state.attractorY);
 
-        // Calibrated Cartesian coordinate grid
         sctx.strokeStyle = 'rgba(30, 41, 59, 0.42)';
         sctx.lineWidth = 1;
         sctx.beginPath();
@@ -1647,7 +1804,6 @@
         }
         sctx.stroke();
 
-        // Origin crosshair
         sctx.strokeStyle = 'rgba(51, 65, 85, 0.65)';
         sctx.beginPath();
         sctx.moveTo(Math.round(cx) + 0.5, 0);
@@ -1656,7 +1812,6 @@
         sctx.lineTo(canvasW, Math.round(cy) + 0.5);
         sctx.stroke();
 
-        // Gravitational potential rings around Attractor XY
         const effG = clamp(state.gravity + state.pitchBendOffset * 0.48, 0.05, 1.2);
         const ringBase = Math.min(canvasW, canvasH) * (0.09 + (1.15 - effG) * 0.09);
         sctx.strokeStyle = 'rgba(6, 182, 212, 0.22)';
@@ -1666,7 +1821,6 @@
           sctx.stroke();
         }
 
-        // Attractor precision reticle
         sctx.strokeStyle = '#06b6d4';
         sctx.lineWidth = 1.25;
         sctx.beginPath();
@@ -1681,7 +1835,6 @@
         sctx.lineTo(axPx, ayPx + 14);
         sctx.stroke();
 
-        // Luminous Collision / FM Interaction Links
         const fmVis = 0.28 + state.collisionFm * 0.72;
         for (let k = 0; k < activeLinkCount; k++) {
           const a = agents[linkA[k]];
@@ -1699,14 +1852,12 @@
           sctx.stroke();
         }
 
-        // Agent trajectories and particle bodies
         const sounding = state.activeNoteList.length > 0;
         for (let i = 0; i < AGENT_COUNT; i++) {
           const a = agents[i];
           const sx = worldToScreenX(a.x);
           const sy = worldToScreenY(a.y);
 
-          // Subtle motion trace
           sctx.strokeStyle = sounding
             ? (a.charge > 0 ? 'rgba(6, 182, 212, 0.26)' : 'rgba(148, 163, 184, 0.22)')
             : 'rgba(100, 116, 139, 0.16)';
@@ -1721,7 +1872,6 @@
           }
           sctx.stroke();
 
-          // Agent core node (size reflects mass + collision FM excitation)
           const radius = 2.6 + a.mass * 1.8 + a.fmEnergy * 2.6;
           if (a.fmEnergy > 0.14 && sounding) {
             sctx.fillStyle = `rgba(245, 158, 11, ${(a.fmEnergy * 0.34).toFixed(3)})`;
@@ -1748,7 +1898,6 @@
         octx.fillStyle = '#07090e';
         octx.fillRect(0, 0, scopeW, scopeH);
 
-        // Center zero line
         const mid = scopeH * 0.5;
         octx.strokeStyle = 'rgba(30, 41, 59, 0.8)';
         octx.lineWidth = 1;
@@ -1756,6 +1905,22 @@
         octx.moveTo(0, mid);
         octx.lineTo(scopeW, mid);
         octx.stroke();
+
+        if (IS_NATIVE_RUST) {
+          const buf = state.nativeWaveform;
+          const step = buf.length / scopeW;
+          octx.strokeStyle = '#06b6d4';
+          octx.lineWidth = 1.3;
+          octx.beginPath();
+          for (let x = 0; x < scopeW; x++) {
+            const sample = clamp(buf[Math.floor(x * step)] || 0, -1, 1);
+            const y = mid - sample * (scopeH * 0.44);
+            if (x === 0) octx.moveTo(x, y);
+            else octx.lineTo(x, y);
+          }
+          octx.stroke();
+          return;
+        }
 
         if (!audio.analyser || !audio.scopeData) return;
 
@@ -1776,10 +1941,139 @@
       }
 
       // =======================================================================
-      // 8. WEBMIDI INTEGRATION (AUTO-DETECT + POLYPHONY + CC1 / CC74 / PBEND)
+      // 8. NATIVE AUDIO/MIDI (TAURI) & WEBMIDI FALLBACK (BROWSER)
       // =======================================================================
+      const audioOutGroup = document.getElementById('audioOutGroup');
+      const audioPortSelect = document.getElementById('audioPortSelect');
       const midiPortSelect = document.getElementById('midiPortSelect');
       const midiStatusText = document.getElementById('midiStatusText');
+
+      function populateNativeAudioSelect(info) {
+        if (!info) return;
+        state.nativeAudioInfo = info;
+        audioOutGroup.classList.remove('hidden');
+        audioPortSelect.innerHTML = '';
+
+        const list = Array.isArray(info.availableDevices) && info.availableDevices.length > 0
+          ? info.availableDevices
+          : [info.deviceName];
+
+        for (const name of list) {
+          const opt = document.createElement('option');
+          opt.value = name;
+          opt.textContent = name;
+          audioPortSelect.appendChild(opt);
+        }
+        audioPortSelect.value = info.deviceName;
+      }
+
+      async function initNativeAudioAndMidi() {
+        // 1. Audio Output Info + Restore Saved Device
+        const info = await nativeInvoke('audio_get_info');
+        if (info) {
+          populateNativeAudioSelect(info);
+          try {
+            const savedAudio = localStorage.getItem(AUDIO_STORAGE_KEY);
+            if (
+              savedAudio &&
+              savedAudio !== info.deviceName &&
+              Array.isArray(info.availableDevices) &&
+              info.availableDevices.includes(savedAudio)
+            ) {
+              const switched = await nativeInvoke('audio_set_device', { deviceName: savedAudio });
+              if (switched) populateNativeAudioSelect(switched);
+            }
+          } catch {
+            // Ignore storage errors
+          }
+        }
+
+        // Sync initial macros & attractor into Rust DSP
+        pushNativeMacros();
+        pushNativeAttractor();
+
+        // 2. Native MIDI Ports + Restore Saved Port (matched by port name first)
+        await refreshNativeMidiPorts(true);
+
+        // 3. Listen to Rust midir activity notices
+        if (tauriEvent && typeof tauriEvent.listen === 'function') {
+          void tauriEvent.listen('swarm-midi-notice', (ev) => {
+            if (ev && ev.payload && ev.payload.label) {
+              midiStatusText.textContent = ev.payload.label;
+            }
+          });
+        }
+
+        updateAudioButton();
+      }
+
+      async function refreshNativeMidiPorts(autoConnectSaved = false) {
+        const devs = (await nativeInvoke('midi_list_devices')) || [];
+        state.nativeMidiDevices = devs;
+
+        let targetId = state.selectedMidiPortId || 'all';
+        if (autoConnectSaved && targetId !== 'all') {
+          const byName = state.savedMidiPortName
+            ? devs.find((d) => d.name === state.savedMidiPortName)
+            : null;
+          const byId = devs.find((d) => d.id === targetId);
+          if (byName) {
+            targetId = byName.id;
+            state.selectedMidiPortId = byName.id;
+          } else if (byId) {
+            targetId = byId.id;
+            state.savedMidiPortName = byId.name;
+          } else {
+            targetId = 'all';
+            state.selectedMidiPortId = 'all';
+          }
+        }
+
+        const connectedDevs = (await nativeInvoke('midi_connect', { deviceId: targetId })) || devs;
+        state.nativeMidiDevices = connectedDevs;
+
+        midiPortSelect.innerHTML = '';
+        const allOpt = document.createElement('option');
+        allOpt.value = 'all';
+        allOpt.textContent = connectedDevs.length > 0
+          ? `All MIDI Inputs (${connectedDevs.length})`
+          : 'No MIDI Devices Detected';
+        midiPortSelect.appendChild(allOpt);
+
+        for (const d of connectedDevs) {
+          const opt = document.createElement('option');
+          opt.value = d.id;
+          opt.textContent = d.name;
+          midiPortSelect.appendChild(opt);
+        }
+
+        midiPortSelect.value = state.selectedMidiPortId;
+        const rateLabel = state.nativeAudioInfo
+          ? `${state.nativeAudioInfo.backend} ${(state.nativeAudioInfo.sampleRate / 1000).toFixed(1)}kHz`
+          : 'Rust DSP';
+        midiStatusText.textContent = connectedDevs.length > 0
+          ? `${rateLabel} · midir (${connectedDevs.length} port${connectedDevs.length > 1 ? 's' : ''}) · CC1 Temp · CC74 Morph · PB Gravity`
+          : `${rateLabel} · midir Ready (No hardware ports) · Play QWERTY A–K`;
+      }
+
+      audioPortSelect.addEventListener('change', async (e) => {
+        if (!IS_NATIVE_RUST) return;
+        const selectedName = e.target.value;
+        const switched = await nativeInvoke('audio_set_device', { deviceName: selectedName });
+        if (switched) {
+          populateNativeAudioSelect(switched);
+          try {
+            localStorage.setItem(AUDIO_STORAGE_KEY, switched.deviceName);
+          } catch {
+            // Ignore storage errors
+          }
+          pushNativeMacros();
+          pushNativeAttractor();
+          if (state.nativeMuted) {
+            void nativeInvoke('swarm_set_muted', { muted: true });
+          }
+        }
+      });
 
       function handleMidiMessage(event) {
         const input = event.currentTarget;
@@ -1795,40 +2089,33 @@
         const d2 = data.length > 2 ? data[2] : 0;
 
         if (status === 0x90 && d2 > 0) {
-          // Note On
           triggerNoteOn(d1, d2 / 127);
           midiStatusText.textContent = `MIDI Note On: ${midiToName(d1)} (vel ${d2})`;
         } else if (status === 0x80 || (status === 0x90 && d2 === 0)) {
-          // Note Off
           triggerNoteOff(d1);
         } else if (status === 0xb0) {
-          // Control Change
           const norm = d2 / 127;
           if (d1 === 1) {
-            // CC 1 (Mod Wheel) -> TEMPERATURE
             setMacroValue('temperature', norm * 100);
             midiStatusText.textContent = `MIDI CC 01 -> Temperature ${Math.round(norm * 100)}%`;
           } else if (d1 === 74) {
-            // CC 74 -> MATERIAL MORPH
             setMacroValue('material', norm * 100);
             midiStatusText.textContent = `MIDI CC 74 -> Material Morph ${Math.round(norm * 100)}%`;
           } else if (d1 === 64) {
-            // Sustain Pedal
             state.sustainPedal = d2 >= 64;
             if (!state.sustainPedal && !state.droneHold) releaseNonHeldNotes();
           } else if (d1 === 120 || d1 === 123) {
             allNotesOff();
           }
         } else if (status === 0xe0) {
-          // Pitch Bend (14-bit) -> Modulates GRAVITY Force
           const val14 = (d2 << 7) | d1;
-          state.pitchBendOffset = (val14 - 8192) / 8192; // -1..+1
+          state.pitchBendOffset = (val14 - 8192) / 8192;
           updateMacroReadouts();
           midiStatusText.textContent = `MIDI Pitch Bend -> Gravity Offset ${(state.pitchBendOffset >= 0 ? '+' : '')}${Math.round(state.pitchBendOffset * 48)}%`;
         }
       }
 
-      function populateMidiPorts() {
+      function populateWebMidiPorts() {
         const access = state.midiAccess;
         if (!access) return;
 
@@ -1861,6 +2148,10 @@
       }
 
       function initWebMidi() {
+        if (IS_NATIVE_RUST) {
+          void refreshNativeMidiPorts(false);
+          return;
+        }
         if (!navigator.requestMIDIAccess) {
           midiPortSelect.innerHTML = '<option value="all">WebMIDI Unavailable</option>';
           midiStatusText.textContent = 'WebMIDI not supported in this browser · Use QWERTY A–K or on-screen keys';
@@ -1870,8 +2161,8 @@
         navigator.requestMIDIAccess({ sysex: false }).then(
           (access) => {
             state.midiAccess = access;
-            populateMidiPorts();
-            access.onstatechange = () => populateMidiPorts();
+            populateWebMidiPorts();
+            access.onstatechange = () => populateWebMidiPorts();
           },
           () => {
             midiPortSelect.innerHTML = '<option value="all">MIDI Permission Denied</option>';
@@ -1915,6 +2206,16 @@
       const droneBtn = document.getElementById('droneBtn');
 
       function updateAudioButton() {
+        if (IS_NATIVE_RUST) {
+          if (state.nativeMuted) {
+            audioToggleBtn.textContent = 'Rust DSP: Muted';
+            audioToggleBtn.className = 'btn btn-primary';
+          } else {
+            audioToggleBtn.textContent = 'Rust DSP: Active';
+            audioToggleBtn.className = 'btn btn-audio-on';
+          }
+          return;
+        }
         if (audio.running) {
           audioToggleBtn.textContent = 'Audio: Active';
           audioToggleBtn.className = 'btn btn-audio-on';
@@ -1995,8 +2296,13 @@
         btn.addEventListener('click', () => loadPreset(btn.dataset.preset));
       });
 
-      // Topbar & Stage buttons
       audioToggleBtn.addEventListener('click', () => {
+        if (IS_NATIVE_RUST) {
+          state.nativeMuted = !state.nativeMuted;
+          void nativeInvoke('swarm_set_muted', { muted: state.nativeMuted });
+          updateAudioButton();
+          return;
+        }
         if (!audio.ctx) {
           initAudioEngine();
         } else if (audio.ctx.state === 'running') {
@@ -2015,8 +2321,18 @@
       droneBtn.addEventListener('click', toggleDroneHold);
       document.getElementById('panicBtn').addEventListener('click', allNotesOff);
       document.getElementById('midiRefreshBtn').addEventListener('click', initWebMidi);
+
       midiPortSelect.addEventListener('change', (e) => {
-        state.selectedMidiPortId = e.target.value;
+        const id = e.target.value;
+        state.selectedMidiPortId = id;
+        if (IS_NATIVE_RUST) {
+          const match = state.nativeMidiDevices.find((d) => d.id === id);
+          state.savedMidiPortName = id === 'all' ? null : (match ? match.name : null);
+          persistMidiSelection();
+          void nativeInvoke('midi_connect', { deviceId: id });
+        } else {
+          persistMidiSelection();
+        }
       });
 
       document.getElementById('scatterBtn').addEventListener('click', () => {
@@ -2027,9 +2343,9 @@
       document.getElementById('centerBtn').addEventListener('click', () => {
         state.attractorX = 0;
         state.attractorY = 0;
+        pushNativeAttractor();
       });
 
-      // Canvas XY Attractor Pointer Controls
       swarmCanvas.addEventListener('pointerdown', (e) => {
         ensureAudioResumed();
         state.draggingCanvas = true;
@@ -2037,6 +2353,7 @@
         const pos = screenToWorld(e.clientX, e.clientY);
         state.attractorX = pos.x;
         state.attractorY = pos.y;
+        pushNativeAttractor();
       });
 
       swarmCanvas.addEventListener('pointermove', (e) => {
@@ -2044,6 +2361,7 @@
         const pos = screenToWorld(e.clientX, e.clientY);
         state.attractorX = pos.x;
         state.attractorY = pos.y;
+        pushNativeAttractor();
       });
 
       swarmCanvas.addEventListener('pointerup', (e) => {
@@ -2056,18 +2374,18 @@
       swarmCanvas.addEventListener('dblclick', () => {
         state.attractorX = 0;
         state.attractorY = 0;
+        pushNativeAttractor();
       });
 
       // Virtual Playable Keyboard + QWERTY Bindings
       const kbContainer = document.getElementById('virtualKeyboard');
-      const keyElements = new Map(); // semitone offset -> DOM element
-      const heldQwertyKeys = new Map(); // lowercase char -> active midiNote
+      const keyElements = new Map();
+      const heldQwertyKeys = new Map();
 
       function buildVirtualKeyboard() {
         kbContainer.innerHTML = '';
         keyElements.clear();
 
-        // Render white keys first so flexbox distributes them evenly
         KEY_LAYOUT.filter((k) => !k.black).forEach((k) => {
           const el = document.createElement('button');
           el.type = 'button';
@@ -2079,7 +2397,6 @@
           keyElements.set(k.semi, el);
         });
 
-        // Overlay black keys
         KEY_LAYOUT.filter((k) => k.black).forEach((k) => {
           const el = document.createElement('button');
           el.type = 'button';
@@ -2196,7 +2513,6 @@
         renderSwarmField();
         renderScope();
 
-        // Update DOM HUD metrics at ~15Hz to keep main thread effortless
         hudAccumulator += dt;
         if (hudAccumulator >= 0.066) {
           hudAccumulator = 0;
@@ -2214,7 +2530,12 @@
       updateAudioButton();
       updateDroneButton();
       resizeCanvases();
-      initWebMidi();
+
+      if (IS_NATIVE_RUST) {
+        void initNativeAudioAndMidi();
+      } else {
+        initWebMidi();
+      }
 
       window.addEventListener('resize', resizeCanvases);
       requestAnimationFrame(animate);
