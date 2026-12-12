@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "AETHER-SWARM",
-  "version": "0.1.0",
-  "identifier": "com.aetherswarm.synth",
+  "productName": "AETHER-SWARM x KINETIC-PERC",
+  "version": "0.2.0",
+  "identifier": "com.aetherswarm.kineticperc",
   "build": {
     "frontendDist": "../web"
   },
@@ -10,11 +10,11 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "AETHER-SWARM — Physical Particle Synthesizer",
-        "width": 1280,
-        "height": 820,
-        "minWidth": 900,
-        "minHeight": 640,
+        "title": "AETHER-SWARM × KINETIC-PERC — Physical Synthesis & Polymetric Drum Suite",
+        "width": 1440,
+        "height": 880,
+        "minWidth": 1060,
+        "minHeight": 680,
         "resizable": true,
         "backgroundColor": "#07090e"
       }

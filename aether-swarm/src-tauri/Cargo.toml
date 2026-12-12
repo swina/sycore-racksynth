@@ -1,7 +1,7 @@
 [package]
 name = "aether-swarm"
-version = "0.1.0"
-description = "AETHER-SWARM — Native Rust Physical Particle Synthesizer (cpal + midir)"
+version = "0.2.0"
+description = "AETHER-SWARM x KINETIC-PERC — Unified Native Rust Physical Synthesizer & Polymetric Drum Machine"
 authors = ["Audio Engineering Labs"]
 edition = "2021"
 
