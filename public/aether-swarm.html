@@ -1659,8 +1659,8 @@
         const activeCount = state.activeNoteList.length;
         const voiceScale = activeCount > 0 ? 1 / Math.sqrt(AGENT_COUNT * 0.72) : 0;
 
-        const attackTau = 0.025 + (1 - fric) * 0.055;
-        const releaseTau = 0.08 + (1 - fric) * 0.95;
+        const attackTau = 0.02 + (1 - fric) * 0.045;
+        const releaseTau = 0.05 + (1 - fric) * 0.35;
 
         for (let i = 0; i < AGENT_COUNT; i++) {
           const a = agents[i];
@@ -2093,6 +2093,7 @@
           midiStatusText.textContent = `MIDI Note On: ${midiToName(d1)} (vel ${d2})`;
         } else if (status === 0x80 || (status === 0x90 && d2 === 0)) {
           triggerNoteOff(d1);
+          midiStatusText.textContent = `MIDI Note Off: ${midiToName(d1)}`;
         } else if (status === 0xb0) {
           const norm = d2 / 127;
           if (d1 === 1) {
@@ -2428,6 +2429,7 @@
         };
         el.addEventListener('pointerup', release);
         el.addEventListener('pointercancel', release);
+        el.addEventListener('lostpointercapture', release);
       }
 
       function updateOctaveLabels() {
@@ -2481,6 +2483,14 @@
           heldQwertyKeys.delete(key);
           triggerNoteOff(midi);
         }
+      });
+
+      window.addEventListener('blur', () => {
+        if (heldQwertyKeys.size === 0) return;
+        for (const midi of heldQwertyKeys.values()) {
+          triggerNoteOff(midi);
+        }
+        heldQwertyKeys.clear();
       });
 
       // =======================================================================

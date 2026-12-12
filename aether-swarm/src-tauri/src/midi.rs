@@ -83,12 +83,12 @@ impl NativeMidiManager {
                 port,
                 &format!("aether-swarm-in-{}", idx),
                 move |_stamp, message, _| {
-                    if message.is_empty() {
+                    if message.len() < 2 {
                         return;
                     }
                     let status = message[0] & 0xF0;
-                    let d1 = message.get(1).copied().unwrap_or(0);
-                    let d2 = message.get(2).copied().unwrap_or(0);
+                    let d1 = message[1] & 0x7F;
+                    let d2 = message.get(2).copied().unwrap_or(0) & 0x7F;
 
                     match status {
                         0x90 => {
@@ -105,10 +105,22 @@ impl NativeMidiManager {
                                 );
                             } else {
                                 let _ = tx.try_send(SwarmCommand::NoteOff { note: d1 });
+                                let _ = app.emit(
+                                    "swarm-midi-notice",
+                                    NativeMidiNotice {
+                                        label: format!("MIDI Note Off #{}", d1),
+                                    },
+                                );
                             }
                         }
                         0x80 => {
                             let _ = tx.try_send(SwarmCommand::NoteOff { note: d1 });
+                            let _ = app.emit(
+                                "swarm-midi-notice",
+                                NativeMidiNotice {
+                                    label: format!("MIDI Note Off #{}", d1),
+                                },
+                            );
                         }
                         0xB0 => {
                             let norm = d2 as f32 / 127.0;

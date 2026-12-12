@@ -185,6 +185,13 @@ impl ResonatorBand {
         }
     }
 
+    fn reset(&mut self) {
+        self.ic1eq = 0.0;
+        self.ic2eq = 0.0;
+        self.damp_z = 0.0;
+        self.buf.fill(0.0);
+    }
+
     #[inline]
     fn process(
         &mut self,
@@ -215,11 +222,15 @@ impl ResonatorBand {
         // 1-pole low-pass damping inside feedback loop
         let damp_alpha = (TAU * self.smooth_damp.clamp(250.0, 14000.0) / sample_rate).clamp(0.02, 0.92);
         self.damp_z += (delayed - self.damp_z) * damp_alpha;
+        if self.damp_z.abs() < 1e-15 {
+            self.damp_z = 0.0;
+        }
 
-        // Soft-saturated feedback injection into SVF Bandpass
-        let bp_in = input + (self.damp_z * fb).tanh() * 0.88;
+        // Soft-saturated feedback injection into SVF Bandpass (strictly < 1.0 loop gain)
+        let bp_in = input + (self.damp_z * fb).tanh() * 0.92;
 
-        // TPT SVF Bandpass
+        // TPT SVF Bandpass: peak gain of v1 at resonance is Q (= 1/k),
+        // so k * v1 provides exact 0 dB unit-peak gain and guarantees stability.
         let g = (std::f32::consts::PI * freq / sample_rate).tan().min(3.5);
         let k = 1.0 / q;
         let a1 = 1.0 / (1.0 + g * (g + k));
@@ -231,14 +242,19 @@ impl ResonatorBand {
         let v2 = self.ic2eq + a2 * self.ic1eq + a3 * v3;
         self.ic1eq = 2.0 * v1 - self.ic1eq;
         self.ic2eq = 2.0 * v2 - self.ic2eq;
+        if self.ic1eq.abs() < 1e-15 {
+            self.ic1eq = 0.0;
+        }
+        if self.ic2eq.abs() < 1e-15 {
+            self.ic2eq = 0.0;
+        }
 
-        // Bandpass normalized output (scaled gently by Q so wood/glass stay matched)
-        let bp_out = (v1 * (0.45 + q * 0.09)).clamp(-2.5, 2.5);
+        let bp_out = (k * v1).clamp(-2.5, 2.5);
 
         self.buf[self.write_pos] = bp_out;
         self.write_pos = (self.write_pos + 1) % COMB_BUF_LEN;
 
-        let mono = (bp_out * 0.65 + self.damp_z * 0.55) * self.out_gain;
+        let mono = (bp_out * 0.72 + self.damp_z * 0.58) * self.out_gain;
         let pan_angle = (self.pan * 0.5 + 0.5) * std::f32::consts::FRAC_PI_2;
         (mono * pan_angle.cos(), mono * pan_angle.sin())
     }
@@ -482,6 +498,13 @@ impl SwarmDsp {
                     slot.held = false;
                 }
                 self.reassign_agents();
+                for a in &mut self.agents {
+                    a.target_gain = 0.0;
+                    a.smooth_gain = 0.0;
+                }
+                for res in &mut self.resonators {
+                    res.reset();
+                }
             }
             SwarmCommand::SetMacros(m) => {
                 self.macros = SwarmMacros {
@@ -544,6 +567,7 @@ impl SwarmDsp {
         if count == 0 {
             for a in &mut self.agents {
                 a.velocity = 0.0;
+                a.target_gain = 0.0;
             }
             return;
         }
@@ -725,8 +749,8 @@ impl SwarmDsp {
 
         let inv_sr = 1.0 / self.sample_rate;
         let fric = self.macros.friction;
-        let attack_alpha = 1.0 - (-1.0 / ((0.025 + (1.0 - fric) * 0.055) * self.sample_rate)).exp();
-        let release_alpha = 1.0 - (-1.0 / ((0.08 + (1.0 - fric) * 0.95) * self.sample_rate)).exp();
+        let attack_alpha = 1.0 - (-1.0 / ((0.020 + (1.0 - fric) * 0.045) * self.sample_rate)).exp();
+        let release_alpha = 1.0 - (-1.0 / ((0.050 + (1.0 - fric) * 0.350) * self.sample_rate)).exp();
         let param_alpha = 1.0 - (-1.0 / (0.024 * self.sample_rate)).exp();
 
         let mut sum_l = 0.0_f32;
@@ -741,6 +765,7 @@ impl SwarmDsp {
             a.smooth_gain += (a.target_gain - a.smooth_gain) * g_alpha;
 
             if a.smooth_gain < 0.00005 && a.target_gain == 0.0 {
+                a.smooth_gain = 0.0;
                 continue;
             }
 
