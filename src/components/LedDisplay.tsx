@@ -1,30 +1,42 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActiveParamInfo, LedTheme, SynthPatch } from '../types/synth';
+import { ActiveParamInfo, EncoderPage, LedTheme, PartIndex, SynthParameters, SynthPatch } from '../types/synth';
 import { synthAudio } from '../audio/synthEngine';
-import { Activity, BarChart2, Radio, Sparkles } from 'lucide-react';
+import { Activity, BarChart2, Radio } from 'lucide-react';
 
 interface LedDisplayProps {
   currentPatch: SynthPatch;
+  isDirty: boolean;
+  params: SynthParameters;
+  encoderPage: EncoderPage;
   activeParam: ActiveParamInfo | null;
   theme: LedTheme;
   onThemeChange: (theme: LedTheme) => void;
   voiceCount: number;
-  filterMode: boolean; // false = 24dB, true = 12dB
-  voiceMode: boolean;  // false = POLY, true = ARP
+  activePart?: PartIndex;
+  partMidiChannel?: number;
   midiChannel?: number;
   lastMidiEvent?: string | null;
   isMidiConnected?: boolean;
   onOpenMidiSettings?: () => void;
 }
 
+const FILTER_LABELS: Record<SynthParameters['filterType'], string> = {
+  lowpass: 'LPF',
+  bandpass: 'BPF',
+  highpass: 'HPF',
+};
+
 export const LedDisplay: React.FC<LedDisplayProps> = ({
   currentPatch,
+  isDirty,
+  params,
+  encoderPage,
   activeParam,
   theme,
   onThemeChange,
   voiceCount,
-  filterMode,
-  voiceMode,
+  activePart = 0,
+  partMidiChannel = 1,
   midiChannel = 0,
   lastMidiEvent,
   isMidiConnected = false,
@@ -42,6 +54,7 @@ export const LedDisplay: React.FC<LedDisplayProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const isNative = synthAudio.getBackendMode() === 'native';
     const analyser = synthAudio.getAnalyser();
     const bufferLength = analyser ? analyser.frequencyBinCount : 256;
     const timeData = new Uint8Array(bufferLength);
@@ -52,11 +65,10 @@ export const LedDisplay: React.FC<LedDisplayProps> = ({
       const width = canvas.width;
       const height = canvas.height;
 
-      // Dark background with faint phosphor persistence
+      // Dark background with phosphor persistence
       ctx.fillStyle = 'rgba(6, 8, 10, 0.45)';
       ctx.fillRect(0, 0, width, height);
 
-      // Colors based on LED Theme
       let strokeColor = '#f59e0b';
       let glowColor = 'rgba(245, 158, 11, 0.4)';
       let gridColor = 'rgba(245, 158, 11, 0.08)';
@@ -71,7 +83,7 @@ export const LedDisplay: React.FC<LedDisplayProps> = ({
         gridColor = 'rgba(34, 197, 94, 0.08)';
       }
 
-      // Draw subtle phosphor matrix grid
+      // Subtle phosphor matrix grid
       ctx.lineWidth = 1;
       ctx.strokeStyle = gridColor;
       const gridStep = 20;
@@ -95,11 +107,56 @@ export const LedDisplay: React.FC<LedDisplayProps> = ({
       ctx.lineTo(width, height / 2);
       ctx.stroke();
 
-      if (analyser && synthAudio.isAudioActive()) {
+      if (isNative) {
+        const snap = synthAudio.getNativeTelemetry();
+        const wave = snap.waveform;
+        setVuLevel(snap.vuLevel);
+
+        if (displayMode === 'wave' && wave.length > 0) {
+          ctx.beginPath();
+          ctx.lineWidth = 2.0;
+          ctx.strokeStyle = strokeColor;
+          ctx.shadowBlur = 8;
+          ctx.shadowColor = strokeColor;
+
+          const sliceWidth = width / wave.length;
+          let x = 0;
+          for (let i = 0; i < wave.length; i++) {
+            const y = height / 2 - wave[i] * (height * 0.44);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+            x += sliceWidth;
+          }
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+        } else if (wave.length > 0) {
+          const barCount = 36;
+          const barWidth = width / barCount - 2;
+          const N = wave.length;
+          for (let b = 0; b < barCount; b++) {
+            const k = b + 1;
+            let re = 0;
+            let im = 0;
+            const omega = (2 * Math.PI * k) / N;
+            for (let n = 0; n < N; n += 2) {
+              const angle = omega * n;
+              re += wave[n] * Math.cos(angle);
+              im -= wave[n] * Math.sin(angle);
+            }
+            const mag = Math.min(1, Math.sqrt(re * re + im * im) / (N * 0.14));
+            const barHeight = mag * (height - 10);
+
+            ctx.fillStyle = strokeColor;
+            ctx.shadowBlur = 6;
+            ctx.shadowColor = glowColor;
+            ctx.fillRect(b * (barWidth + 2) + 2, height - barHeight - 2, barWidth, barHeight);
+          }
+          ctx.shadowBlur = 0;
+        }
+      } else if (analyser && synthAudio.isAudioActive()) {
         if (displayMode === 'wave') {
           analyser.getByteTimeDomainData(timeData);
 
-          // Calculate average amplitude for VU meter
           let sumSquares = 0;
           for (let i = 0; i < timeData.length; i++) {
             const val = (timeData[i] - 128) / 128;
@@ -108,7 +165,6 @@ export const LedDisplay: React.FC<LedDisplayProps> = ({
           const rms = Math.sqrt(sumSquares / timeData.length);
           setVuLevel(Math.min(1, rms * 3.5));
 
-          // Draw Oscilloscope trace
           ctx.beginPath();
           ctx.lineWidth = 2.0;
           ctx.strokeStyle = strokeColor;
@@ -121,22 +177,16 @@ export const LedDisplay: React.FC<LedDisplayProps> = ({
           for (let i = 0; i < bufferLength; i++) {
             const v = timeData[i] / 128.0;
             const y = (v * height) / 2;
-
-            if (i === 0) {
-              ctx.moveTo(x, y);
-            } else {
-              ctx.lineTo(x, y);
-            }
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
             x += sliceWidth;
           }
 
           ctx.stroke();
-          ctx.shadowBlur = 0; // reset
+          ctx.shadowBlur = 0;
         } else {
-          // FFT Spectrum Analyzer
           analyser.getByteFrequencyData(freqData);
 
-          // RMS for VU
           let maxF = 0;
           for (let i = 0; i < 64; i++) {
             if (freqData[i] > maxF) maxF = freqData[i];
@@ -144,7 +194,7 @@ export const LedDisplay: React.FC<LedDisplayProps> = ({
           setVuLevel(maxF / 255);
 
           const barCount = 36;
-          const barWidth = (width / barCount) - 2;
+          const barWidth = width / barCount - 2;
 
           for (let i = 0; i < barCount; i++) {
             const dataIndex = Math.floor((i / barCount) * (freqData.length * 0.6));
@@ -153,17 +203,11 @@ export const LedDisplay: React.FC<LedDisplayProps> = ({
             ctx.fillStyle = strokeColor;
             ctx.shadowBlur = 6;
             ctx.shadowColor = glowColor;
-            ctx.fillRect(
-              i * (barWidth + 2) + 2,
-              height - barHeight - 2,
-              barWidth,
-              barHeight
-            );
+            ctx.fillRect(i * (barWidth + 2) + 2, height - barHeight - 2, barWidth, barHeight);
           }
           ctx.shadowBlur = 0;
         }
       } else {
-        // Idle ambient oscilloscope wave
         setVuLevel(0.04);
         ctx.beginPath();
         ctx.lineWidth = 1.5;
@@ -171,9 +215,9 @@ export const LedDisplay: React.FC<LedDisplayProps> = ({
         ctx.shadowBlur = 5;
         ctx.shadowColor = glowColor;
 
-        const time = Date.now() * 0.003;
+        const time = Date.now() * 0.002;
         for (let x = 0; x < width; x += 3) {
-          const y = height / 2 + Math.sin(x * 0.05 + time) * 6 * Math.cos(time * 0.5);
+          const y = height / 2 + Math.sin(x * 0.035 + time) * 5 * Math.cos(time * 0.4);
           if (x === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
@@ -193,7 +237,7 @@ export const LedDisplay: React.FC<LedDisplayProps> = ({
       glow: 'shadow-[0_0_15px_rgba(245,158,11,0.15)]',
       barFill: 'bg-amber-400 shadow-[0_0_8px_#f59e0b]',
       barEmpty: 'bg-amber-950/40',
-      badge: 'text-amber-300 border-amber-500/40 bg-amber-500/10',
+      activeBtn: 'text-amber-300 border-amber-500/40 bg-amber-500/10',
     },
     cyan: {
       text: 'text-sky-400',
@@ -201,7 +245,7 @@ export const LedDisplay: React.FC<LedDisplayProps> = ({
       glow: 'shadow-[0_0_15px_rgba(56,189,248,0.15)]',
       barFill: 'bg-sky-400 shadow-[0_0_8px_#38bdf8]',
       barEmpty: 'bg-sky-950/40',
-      badge: 'text-sky-300 border-sky-500/40 bg-sky-500/10',
+      activeBtn: 'text-sky-300 border-sky-500/40 bg-sky-500/10',
     },
     green: {
       text: 'text-emerald-400',
@@ -209,70 +253,70 @@ export const LedDisplay: React.FC<LedDisplayProps> = ({
       glow: 'shadow-[0_0_15px_rgba(34,197,94,0.15)]',
       barFill: 'bg-emerald-400 shadow-[0_0_8px_#22c55e]',
       barEmpty: 'bg-emerald-950/40',
-      badge: 'text-emerald-300 border-emerald-500/40 bg-emerald-500/10',
+      activeBtn: 'text-emerald-300 border-emerald-500/40 bg-emerald-500/10',
     },
   }[theme];
 
-  // VU meter discrete LEDs count
   const vuSegments = 8;
   const activeVuSegments = Math.round(vuLevel * vuSegments);
+
+  const intervalLabel =
+    params.osc2Interval === 0
+      ? 'UNI'
+      : `${params.osc2Interval > 0 ? '+' : ''}${Math.round(params.osc2Interval)}st`;
 
   return (
     <div
       className={`relative w-full rounded-md border ${themeClasses.border} ${themeClasses.glow} bg-[#040608] led-screen-bezel p-3 flex flex-col justify-between overflow-hidden`}
-      style={{ minHeight: '190px' }}
+      style={{ minHeight: '196px' }}
     >
       {/* Phosphor Scanlines Glass Reflection */}
       <div className="absolute inset-0 pointer-events-none scanlines z-20 opacity-40" />
       <div className="absolute inset-0 pointer-events-none bg-gradient-to-tr from-transparent via-white/[0.02] to-transparent z-20" />
 
-      {/* TOP HEADER: Patch info & Quick status */}
-      <div className="relative z-30 flex items-center justify-between border-b border-white/10 pb-2 mb-2 font-mono text-xs">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[10px] text-zinc-400 tracking-wider">PATCH</span>
-            <span className={`font-bold text-sm tracking-wider ${themeClasses.text}`}>
-              {currentPatch.number}
-            </span>
-          </div>
-
-          <div className="h-3 w-px bg-white/20" />
-
-          <div className="flex items-center gap-2">
-            <span className="font-bold tracking-wider text-zinc-100 text-sm">
-              {currentPatch.name}
-            </span>
-            <span className={`text-[10px] px-1.5 py-0.5 rounded border ${themeClasses.badge}`}>
-              {currentPatch.category}
-            </span>
-          </div>
+      {/* TOP HEADER: Patch identity & voice summary */}
+      <div className="relative z-30 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2 mb-2 font-mono text-xs">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="font-bold text-xs tracking-wider text-zinc-300 border-r border-white/15 pr-2 whitespace-nowrap tabular-nums">
+            P{activePart + 1} ·{' '}
+            {partMidiChannel < 0
+              ? 'OFF'
+              : partMidiChannel === 0
+              ? 'OMNI'
+              : `CH${String(partMidiChannel).padStart(2, '0')}`}
+          </span>
+          <span className={`font-bold text-sm tracking-wider tabular-nums ${themeClasses.text}`}>
+            {currentPatch.number}
+          </span>
+          <span className="font-bold tracking-wider text-zinc-100 text-sm truncate">
+            {currentPatch.name}
+            {isDirty ? '*' : ''}
+          </span>
+          <span className="text-[10px] text-zinc-400 hidden sm:inline whitespace-nowrap">
+            {currentPatch.category} · {currentPatch.isUser ? 'USER' : 'FACTORY'}
+          </span>
         </div>
 
-        {/* Right side: Hardware switch indicators and Theme picker */}
-        <div className="flex items-center gap-3 text-[10px]">
-          <div className="flex items-center gap-1.5 text-zinc-400">
-            <span>FLT:</span>
-            <span className={`font-semibold ${themeClasses.text}`}>
-              {!filterMode ? '24dB LADDER' : '12dB STATE-VAR'}
-            </span>
-          </div>
-
-          <div className="h-3 w-px bg-white/20" />
-
-          <div className="flex items-center gap-1.5 text-zinc-400">
-            <span>VOICE:</span>
-            <span className={`font-semibold ${themeClasses.text}`}>
-              {!voiceMode ? 'POLYPHONIC' : 'ARPEGGIATOR'}
-            </span>
-          </div>
-
-          <div className="h-3 w-px bg-white/20" />
+        {/* Right side: Voice engine readout & Theme selector */}
+        <div className="flex items-center gap-3 text-[10px] text-zinc-400">
+          <span className="hidden md:inline whitespace-nowrap">
+            {!params.switch1 ? '24dB' : '12dB'} {FILTER_LABELS[params.filterType]}
+          </span>
+          <span className="hidden md:inline text-white/20" aria-hidden="true">·</span>
+          <span className={`font-semibold whitespace-nowrap ${themeClasses.text}`}>
+            {!params.switch2 ? 'POLY PAD' : 'DRONE LATCH'}
+          </span>
+          <span className="text-white/20" aria-hidden="true">·</span>
+          <span className="whitespace-nowrap">
+            PAGE {encoderPage}: {encoderPage === 'A' ? 'CORE' : 'TEXTURE'}
+          </span>
 
           {/* Theme selector */}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 pl-1">
             {(['amber', 'cyan', 'green'] as LedTheme[]).map((t) => (
               <button
                 key={t}
+                type="button"
                 onClick={() => onThemeChange(t)}
                 className={`w-3 h-3 rounded-full transition-transform ${
                   theme === t ? 'scale-125 ring-1 ring-white' : 'opacity-40 hover:opacity-80'
@@ -287,27 +331,24 @@ export const LedDisplay: React.FC<LedDisplayProps> = ({
         </div>
       </div>
 
-      {/* CENTER STAGE: Split between Real-time Parameter HUD and Real-time Oscilloscope */}
+      {/* CENTER STAGE: Parameter HUD & Real-time Oscilloscope */}
       <div className="relative z-30 grid grid-cols-1 md:grid-cols-12 gap-3 flex-1 items-center">
-        {/* LEFT / HUD: Active Parameter Real-Time Feedback */}
+        {/* LEFT / HUD: Active Parameter Real-Time Feedback or Voice Matrix Summary */}
         <div className="md:col-span-5 flex flex-col justify-center pr-2 font-mono border-r border-white/10">
           {activeParam ? (
-            <div className="space-y-1.5 animate-fadeIn">
-              <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                <span className="flex items-center gap-1.5">
-                  <Sparkles className="w-3 h-3 text-white/70" />
-                  <span>EDITING PARAMETER</span>
-                </span>
-                <span className={`text-[10px] font-bold ${themeClasses.text}`}>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[10px] text-zinc-400">
+                <span>PARAMETER EDIT</span>
+                <span className={`font-bold tabular-nums ${themeClasses.text}`}>
                   {Math.round(activeParam.rawPercent)}%
                 </span>
               </div>
 
-              <div className="flex items-baseline justify-between">
-                <span className={`text-base font-bold tracking-wider ${themeClasses.text}`}>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className={`text-sm font-bold tracking-wider truncate ${themeClasses.text}`}>
                   {activeParam.label}
                 </span>
-                <span className="text-xl font-bold text-white tracking-wide tabular-nums">
+                <span className="text-xl font-bold text-white tracking-wide tabular-nums shrink-0">
                   {activeParam.valueStr}
                 </span>
               </div>
@@ -335,13 +376,43 @@ export const LedDisplay: React.FC<LedDisplayProps> = ({
               </div>
             </div>
           ) : (
-            <div className="space-y-1 text-zinc-400">
-              <div className="text-[10px] tracking-wider text-zinc-500 uppercase">SYNTH ENGINE STATUS</div>
-              <div className={`text-sm font-semibold tracking-wide ${themeClasses.text}`}>
-                HARDWARE READY
+            <div className="space-y-2 text-[10px]">
+              <div className="flex items-center justify-between text-zinc-400">
+                <span>VOICE ARCHITECTURE</span>
+                <span className={`font-bold ${themeClasses.text}`}>
+                  {params.osc1Wave.toUpperCase()} + {params.osc2Wave.toUpperCase()} ({intervalLabel})
+                </span>
               </div>
-              <div className="text-[11px] text-zinc-400 leading-tight">
-                Turn any of the 8 encoders to edit parameters or play notes to view the real-time oscilloscope.
+
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-zinc-400 tabular-nums">
+                <div className="flex justify-between">
+                  <span>NOISE TEX</span>
+                  <span className="text-zinc-200">{Math.round(params.noiseLevel)}%</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>SHIMMER</span>
+                  <span className="text-zinc-200">{Math.round(params.shimmer)}%</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>DRIFT</span>
+                  <span className="text-zinc-200">{Math.round(params.drift)}%</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>TAIL SIZE</span>
+                  <span className="text-zinc-200">
+                    {params.spaceDecay >= 95 ? 'INF' : `${Math.round(params.spaceDecay)}%`}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>LFO TARGET</span>
+                  <span className={themeClasses.text}>{params.lfoTarget.toUpperCase()}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>SWELL / REL</span>
+                  <span className="text-zinc-200">
+                    {params.attack.toFixed(1)}s / {params.decay.toFixed(1)}s
+                  </span>
+                </div>
               </div>
             </div>
           )}
@@ -359,22 +430,24 @@ export const LedDisplay: React.FC<LedDisplayProps> = ({
           {/* Mode Switch Overlay Buttons */}
           <div className="absolute top-1 right-1 flex items-center gap-1 z-30">
             <button
+              type="button"
               onClick={() => setDisplayMode('wave')}
-              className={`px-1.5 py-0.5 text-[9px] font-mono rounded flex items-center gap-1 ${
+              className={`px-1.5 py-0.5 text-[9px] font-mono rounded border flex items-center gap-1 ${
                 displayMode === 'wave'
-                  ? `${themeClasses.badge} font-bold`
-                  : 'text-zinc-500 hover:text-zinc-300'
+                  ? `${themeClasses.activeBtn} font-bold`
+                  : 'border-transparent text-zinc-500 hover:text-zinc-300'
               }`}
             >
               <Activity className="w-2.5 h-2.5" />
               <span>OSC</span>
             </button>
             <button
+              type="button"
               onClick={() => setDisplayMode('fft')}
-              className={`px-1.5 py-0.5 text-[9px] font-mono rounded flex items-center gap-1 ${
+              className={`px-1.5 py-0.5 text-[9px] font-mono rounded border flex items-center gap-1 ${
                 displayMode === 'fft'
-                  ? `${themeClasses.badge} font-bold`
-                  : 'text-zinc-500 hover:text-zinc-300'
+                  ? `${themeClasses.activeBtn} font-bold`
+                  : 'border-transparent text-zinc-500 hover:text-zinc-300'
               }`}
             >
               <BarChart2 className="w-2.5 h-2.5" />
@@ -384,21 +457,18 @@ export const LedDisplay: React.FC<LedDisplayProps> = ({
         </div>
       </div>
 
-      {/* BOTTOM FOOTER: Polyphony voices, VU meter, and MIDI telemetry */}
+      {/* BOTTOM FOOTER: Voices, MIDI telemetry, VU meter */}
       <div className="relative z-30 flex items-center justify-between border-t border-white/10 pt-1.5 mt-2 font-mono text-[10px] text-zinc-400">
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-1.5">
             <span>VOICES:</span>
-            <span className={`font-semibold tabular-nums ${themeClasses.text}`}>
-              {voiceCount}/8
-            </span>
+            <span className={`font-semibold tabular-nums ${themeClasses.text}`}>{voiceCount}/16</span>
           </div>
 
-          {/* MIDI Telemetry and Activity Lamp */}
           <button
             type="button"
             onClick={onOpenMidiSettings}
-            className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer group"
+            className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
             title="Open MIDI settings"
           >
             <Radio className={`w-3 h-3 ${isMidiConnected ? themeClasses.text : 'text-zinc-500'}`} />
@@ -406,34 +476,18 @@ export const LedDisplay: React.FC<LedDisplayProps> = ({
             <span className={`font-semibold ${isMidiConnected ? 'text-zinc-100' : 'text-zinc-400'}`}>
               {midiChannel === 0 ? 'OMNI' : `CH ${String(midiChannel).padStart(2, '0')}`}
             </span>
-            {/* Blinking RX LED */}
-            <div
-              className={`w-1.5 h-1.5 rounded-full transition-all duration-75 ${
-                lastMidiEvent
-                  ? 'bg-emerald-400 shadow-[0_0_6px_#10b981]'
-                  : isMidiConnected
-                  ? 'bg-zinc-600'
-                  : 'bg-zinc-800'
-              }`}
-            />
           </button>
 
-          {lastMidiEvent ? (
-            <div className="hidden sm:flex items-center gap-1 text-[9px] text-zinc-300 bg-white/5 px-2 py-0.5 rounded border border-white/10 animate-pulse">
-              <span>RX:</span>
-              <span className={`font-semibold ${themeClasses.text}`}>{lastMidiEvent}</span>
-            </div>
-          ) : (
-            <div className="flex items-center gap-1.5">
-              <span>CLOCK:</span>
-              <span className="text-zinc-200">128 BPM</span>
-            </div>
+          {lastMidiEvent && (
+            <span className="hidden sm:inline text-[9px] text-zinc-300 truncate max-w-[210px]">
+              RX: <strong className={themeClasses.text}>{lastMidiEvent}</strong>
+            </span>
           )}
         </div>
 
         {/* Hardware VU Meter */}
         <div className="flex items-center gap-2">
-          <span className="text-[9px] tracking-wider text-zinc-500">OUTPUT VU</span>
+          <span className="text-[9px] tracking-wider text-zinc-500">OUT VU</span>
           <div className="flex items-center gap-0.5">
             {Array.from({ length: vuSegments }).map((_, i) => {
               const isLit = i <= activeVuSegments;

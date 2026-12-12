@@ -12,6 +12,10 @@ interface ToggleSwitchProps {
   value: boolean; // false = Top position, true = Bottom position
   theme: LedTheme;
   onChange: (value: boolean) => void;
+  midiLearnMode?: boolean;
+  assignedCc?: number;
+  isMidiLearning?: boolean;
+  onMidiLearnSelect?: () => void;
 }
 
 export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
@@ -23,8 +27,16 @@ export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
   value,
   theme,
   onChange,
+  midiLearnMode = false,
+  assignedCc,
+  isMidiLearning = false,
+  onMidiLearnSelect,
 }) => {
   const handleClick = () => {
+    if (midiLearnMode && onMidiLearnSelect) {
+      onMidiLearnSelect();
+      return;
+    }
     synthAudio.playSwitchSound();
     onChange(!value);
   };
@@ -45,7 +57,35 @@ export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
   }[theme];
 
   return (
-    <div className="flex flex-col items-center justify-between p-3 rounded-lg bg-[#101216]/60 border border-zinc-800/80 shadow-inner h-full min-w-[90px]">
+    <div
+      onClick={() => {
+        if (midiLearnMode && onMidiLearnSelect) {
+          onMidiLearnSelect();
+        }
+      }}
+      className={`relative flex flex-col items-center justify-between p-3 rounded-lg border shadow-inner h-full min-w-[90px] transition-all ${
+        isMidiLearning
+          ? 'bg-amber-500/15 border-amber-400 ring-1 ring-amber-400 animate-pulse cursor-pointer'
+          : midiLearnMode
+          ? 'bg-amber-950/20 border-amber-500/50 hover:border-amber-400 cursor-pointer'
+          : 'bg-[#101216]/60 border-zinc-800/80'
+      }`}
+    >
+      {midiLearnMode && (
+        <div
+          className={`absolute top-1 right-1 px-1.5 py-0.5 rounded text-[8px] font-mono font-bold ${
+            isMidiLearning
+              ? 'bg-amber-400 text-black'
+              : 'bg-zinc-900 border border-amber-500/40 text-amber-300'
+          }`}
+        >
+          {isMidiLearning
+            ? 'WAIT'
+            : assignedCc !== undefined && assignedCc >= 0
+            ? `CC ${assignedCc}`
+            : 'OFF'}
+        </div>
+      )}
       {/* Title */}
       <span className="text-[10px] font-mono tracking-wider text-zinc-400 uppercase font-semibold">
         {label}

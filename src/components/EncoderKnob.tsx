@@ -8,6 +8,10 @@ interface EncoderKnobProps {
   isActive: boolean;
   onChange: (value: number) => void;
   onActiveChange: (active: boolean) => void;
+  midiLearnMode?: boolean;
+  assignedCc?: number;
+  isMidiLearning?: boolean;
+  onMidiLearnSelect?: () => void;
 }
 
 export const EncoderKnob: React.FC<EncoderKnobProps> = ({
@@ -17,6 +21,10 @@ export const EncoderKnob: React.FC<EncoderKnobProps> = ({
   isActive,
   onChange,
   onActiveChange,
+  midiLearnMode = false,
+  assignedCc,
+  isMidiLearning = false,
+  onMidiLearnSelect,
 }) => {
   const knobRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -33,9 +41,13 @@ export const EncoderKnob: React.FC<EncoderKnobProps> = ({
   const TOTAL_LEDS = 17;
   const activeLedsCount = Math.round(normalized * TOTAL_LEDS);
 
-  // Handle Dragging
+  // Handle Dragging (or MIDI Learn Selection)
   const handleMouseDown = (e: React.MouseEvent) => {
     e.preventDefault();
+    if (midiLearnMode && onMidiLearnSelect) {
+      onMidiLearnSelect();
+      return;
+    }
     setIsDragging(true);
     onActiveChange(true);
     dragStartY.current = e.clientY;
@@ -48,15 +60,30 @@ export const EncoderKnob: React.FC<EncoderKnobProps> = ({
     setTimeout(() => onActiveChange(false), 800);
   };
 
+  const quantizeValue = useCallback(
+    (raw: number) => {
+      const clamped = Math.max(config.min, Math.min(config.max, raw));
+      if (config.key === 'osc2Interval') {
+        return Math.round(clamped);
+      }
+      return clamped;
+    },
+    [config]
+  );
+
   const handleWheel = useCallback((e: React.WheelEvent) => {
     e.preventDefault();
     onActiveChange(true);
     const direction = e.deltaY < 0 ? 1 : -1;
     const range = config.max - config.min;
-    const stepSize = e.shiftKey ? range * 0.005 : range * 0.025;
-    const nextVal = Math.max(config.min, Math.min(config.max, value + direction * stepSize));
-    onChange(nextVal);
-  }, [config, value, onChange, onActiveChange]);
+    const stepSize =
+      config.key === 'osc2Interval'
+        ? 1
+        : e.shiftKey
+        ? range * 0.005
+        : range * 0.025;
+    onChange(quantizeValue(value + direction * stepSize));
+  }, [config, value, onChange, onActiveChange, quantizeValue]);
 
   useEffect(() => {
     if (!isDragging) return;
@@ -66,8 +93,7 @@ export const EncoderKnob: React.FC<EncoderKnobProps> = ({
       const range = config.max - config.min;
       const sensitivity = e.shiftKey ? 400 : 150; // shift for micro fine-tuning
       const deltaVal = (deltaY / sensitivity) * range;
-      const nextVal = Math.max(config.min, Math.min(config.max, dragStartVal.current + deltaVal));
-      onChange(nextVal);
+      onChange(quantizeValue(dragStartVal.current + deltaVal));
     };
 
     const handleMouseUp = () => {
@@ -81,7 +107,7 @@ export const EncoderKnob: React.FC<EncoderKnobProps> = ({
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
-  }, [isDragging, config, onChange, onActiveChange]);
+  }, [isDragging, config, onChange, onActiveChange, quantizeValue]);
 
   // Touch Support
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -116,21 +142,51 @@ export const EncoderKnob: React.FC<EncoderKnobProps> = ({
 
   return (
     <div
-      className={`flex flex-col items-center justify-between p-2.5 rounded-lg transition-all duration-150 select-none ${
-        isActive
+      onClick={() => {
+        if (midiLearnMode && onMidiLearnSelect) {
+          onMidiLearnSelect();
+        }
+      }}
+      className={`relative flex flex-col items-center justify-between p-2.5 rounded-lg transition-all duration-150 select-none ${
+        isMidiLearning
+          ? 'bg-amber-500/15 ring-2 ring-amber-400 animate-pulse cursor-pointer'
+          : midiLearnMode
+          ? 'bg-amber-950/20 ring-1 ring-amber-500/40 hover:ring-amber-400 cursor-pointer'
+          : isActive
           ? 'bg-[#14181f]/80 ring-1 ring-white/10'
           : 'bg-[#101216]/50 hover:bg-[#13161c]/60'
       }`}
       onWheel={handleWheel}
-      title={`${config.label} - Drag vertical or scroll wheel. Double-click to reset.`}
+      title={
+        midiLearnMode
+          ? `MIDI Learn: Click to assign hardware CC to ${config.label}`
+          : `${config.label} - Drag vertical or scroll wheel. Double-click to reset.`
+      }
     >
+      {/* MIDI Learn CC Overlay Tag */}
+      {midiLearnMode && (
+        <div
+          className={`absolute top-1 right-1 px-1.5 py-0.5 rounded text-[8px] font-mono font-bold tracking-wider ${
+            isMidiLearning
+              ? 'bg-amber-400 text-black'
+              : 'bg-zinc-900/95 border border-amber-500/40 text-amber-300'
+          }`}
+        >
+          {isMidiLearning
+            ? 'WAIT CC'
+            : assignedCc !== undefined && assignedCc >= 0
+            ? `CC ${assignedCc}`
+            : 'UNMAP'}
+        </div>
+      )}
+
       {/* Top Label */}
       <div className="w-full text-center mb-1.5">
         <div className="flex items-center justify-center gap-1.5">
           <span className="text-[10px] font-mono text-zinc-500 tracking-wider">
-            0{config.index}
+            {config.page}{config.index}
           </span>
-          <span className="text-[11px] font-semibold tracking-wider text-zinc-200">
+          <span className="text-[11px] font-semibold tracking-wider text-zinc-200 whitespace-nowrap">
             {config.label}
           </span>
         </div>
@@ -141,8 +197,10 @@ export const EncoderKnob: React.FC<EncoderKnobProps> = ({
         ref={knobRef}
         onMouseDown={handleMouseDown}
         onTouchStart={handleTouchStart}
-        onDoubleClick={handleDoubleClick}
-        className="relative w-18 h-18 flex items-center justify-center cursor-ns-resize group"
+        onDoubleClick={midiLearnMode ? undefined : handleDoubleClick}
+        className={`relative w-18 h-18 flex items-center justify-center group ${
+          midiLearnMode ? 'cursor-pointer' : 'cursor-ns-resize'
+        }`}
       >
         {/* LED Ring Arc (17 discrete LEDs around 270 degrees) */}
         {Array.from({ length: TOTAL_LEDS }).map((_, i) => {

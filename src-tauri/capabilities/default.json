@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capability for RackSynth RS-802 main window",
+  "windows": ["main"],
+  "permissions": [
+    "core:default"
+  ]
+}
