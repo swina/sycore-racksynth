@@ -137,6 +137,29 @@ pub struct AppSettings {
     pub sync_mode: String,
     #[serde(default = "default_slave_play_pattern")]
     pub slave_play_pattern: bool,
+    #[serde(default)]
+    pub pattern_midi_mode: Option<String>,
+}
+
+impl AppSettings {
+    pub fn effective_pattern_midi_mode(&self) -> &'static str {
+        if let Some(ref mode) = self.pattern_midi_mode {
+            if mode.eq_ignore_ascii_case("DISABLE") || mode.eq_ignore_ascii_case("OFF") {
+                return "DISABLE";
+            }
+            if mode.eq_ignore_ascii_case("AUTOIMPORT") || mode.eq_ignore_ascii_case("IMPORT") {
+                return "AUTOIMPORT";
+            }
+            if mode.eq_ignore_ascii_case("PLAY") {
+                return "PLAY";
+            }
+        }
+        if self.slave_play_pattern {
+            "PLAY"
+        } else {
+            "DISABLE"
+        }
+    }
 }
 
 impl Default for AppSettings {
@@ -150,6 +173,7 @@ impl Default for AppSettings {
             midi_out: default_midi_out(),
             sync_mode: default_sync_mode(),
             slave_play_pattern: default_slave_play_pattern(),
+            pattern_midi_mode: Some("PLAY".to_string()),
         }
     }
 }

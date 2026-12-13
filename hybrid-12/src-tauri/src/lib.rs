@@ -5,8 +5,8 @@ mod midi_sync;
 mod voice_engine;
 
 use audio_engine::{
-    AudioCommand, AudioEngine, AudioHardwareInfo, PatternBankSlot, SyncMode, TelemetryFrame,
-    PATTERN_SLOTS,
+    AudioCommand, AudioEngine, AudioHardwareInfo, PatternBankSlot, PatternMidiMode, SyncMode,
+    TelemetryFrame, PATTERN_SLOTS,
 };
 use fx_engine::MasterFxParams;
 use kit_manager::{
@@ -220,11 +220,34 @@ fn transport_set_sync_mode(mode: SyncMode, state: State<'_, AppState>) {
 
 #[tauri::command]
 fn transport_set_slave_play_pattern(play_pattern: bool, state: State<'_, AppState>) {
+    let mode = if play_pattern {
+        PatternMidiMode::Play
+    } else {
+        PatternMidiMode::Disable
+    };
     if let Ok(mut audio) = state.audio.lock() {
-        audio.send(AudioCommand::SetSlavePlayPattern(play_pattern));
+        audio.send(AudioCommand::SetPatternMidiMode(mode));
     }
     if let Ok(mut s) = state.settings.lock() {
         s.slave_play_pattern = play_pattern;
+        s.pattern_midi_mode = Some(if play_pattern { "PLAY" } else { "DISABLE" }.to_string());
+        let _ = save_app_settings(&state.app_data_dir, &s);
+    }
+}
+
+#[tauri::command]
+fn transport_set_pattern_midi_mode(mode: PatternMidiMode, state: State<'_, AppState>) {
+    if let Ok(mut audio) = state.audio.lock() {
+        audio.send(AudioCommand::SetPatternMidiMode(mode));
+    }
+    if let Ok(mut s) = state.settings.lock() {
+        let mode_str = match mode {
+            PatternMidiMode::Play => "PLAY",
+            PatternMidiMode::Disable => "DISABLE",
+            PatternMidiMode::AutoImport => "AUTOIMPORT",
+        };
+        s.pattern_midi_mode = Some(mode_str.to_string());
+        s.slave_play_pattern = mode == PatternMidiMode::Play;
         let _ = save_app_settings(&state.app_data_dir, &s);
     }
 }
@@ -745,6 +768,7 @@ pub fn run() {
             transport_set_swing,
             transport_set_sync_mode,
             transport_set_slave_play_pattern,
+            transport_set_pattern_midi_mode,
             master_set_volume,
             fx_get_master,
             fx_set_master,

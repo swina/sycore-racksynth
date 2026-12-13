@@ -325,7 +325,7 @@
       font-size: 10px;
       cursor: pointer;
       white-space: nowrap;
-      max-width: 420px;
+      max-width: 280px;
       overflow: hidden;
       text-overflow: ellipsis;
     }
@@ -410,6 +410,29 @@
       background: var(--bg);
       padding: 4px 14px 6px;
       gap: 3px;
+    }
+
+    .seq-area.patterns-disabled .step-cell {
+      opacity: 0.30;
+      filter: saturate(0.22);
+    }
+
+    .seq-area.patterns-importing .step-cell.active {
+      border-color: rgba(6, 182, 212, 0.85);
+    }
+
+    .seq-area.patterns-importing .step-vel-bar {
+      background: var(--cyan);
+    }
+
+    .seg button.active-off {
+      background: rgba(244, 63, 94, 0.24);
+      color: #fda4af;
+    }
+
+    .seg button.active-import {
+      background: rgba(6, 182, 212, 0.26);
+      color: #67e8f9;
     }
 
     .seq-head-row, .track-row {
@@ -1116,7 +1139,6 @@
           <button id="syncMasterBtn" type="button" class="active">INT MASTER</button>
           <button id="syncSlaveBtn" type="button">MIDI SLAVE</button>
         </div>
-        <button id="slavePlayBtn" type="button" class="btn btn-xs btn-accent active" style="display:none;" title="Slave Play Behavior: Play Pattern vs Do Not Play Pattern (Receive MIDI Notes Only)">Play Pattern</button>
         <span class="led-inline" title="External MIDI Clock Lock">
           <span id="clockLed" class="led"></span>LOCK
         </span>
@@ -1180,6 +1202,13 @@
         </div>
 
         <button id="clearPatBtn" type="button" class="btn btn-xs">Clear Pat</button>
+
+        <span class="field-lbl" style="margin-left:6px;">Pat / MIDI</span>
+        <div class="seg" id="patMidiModeSeg" role="group" aria-label="Pattern Behavior with External MIDI Notes">
+          <button type="button" data-mode="PLAY" class="active" title="Play internal patterns normally">Play</button>
+          <button type="button" data-mode="DISABLE" title="Disable internal patterns (receive external MIDI notes only)">Off</button>
+          <button type="button" data-mode="AUTOIMPORT" title="Mute internal pattern playback and auto-import incoming external MIDI notes into active pattern">Import</button>
+        </div>
       </div>
 
       <div class="cluster">
@@ -1519,10 +1548,11 @@
             <option value="EXTERNAL">External MIDI Slave (Follow 0xFA / 0xF8)</option>
           </select>
 
-          <label class="field-lbl" for="modalSlavePlaySelect">Slave On Play</label>
+          <label class="field-lbl" for="modalSlavePlaySelect">Patterns / MIDI</label>
           <select id="modalSlavePlaySelect" class="io-select modal-select">
-            <option value="play">Play Pattern (Run Internal Sequencer)</option>
-            <option value="noplay">Do Not Play Pattern (Receive MIDI Notes Only)</option>
+            <option value="PLAY">Play Internal Patterns (Normal)</option>
+            <option value="DISABLE">Disable Patterns (External MIDI Notes Only)</option>
+            <option value="AUTOIMPORT">Auto-Import External MIDI Notes to Pattern</option>
           </select>
         </div>
       </div>
@@ -1626,7 +1656,7 @@
         swing: 0.54,
         masterVolume: 0.82,
         syncMode: 'INTERNAL',
-        slavePlayPattern: true,
+        patternMidiMode: 'PLAY',
         clockLocked: false,
 
         currentPattern: 0,
@@ -1714,7 +1744,7 @@
         masterVal: $('masterVal'),
         syncMasterBtn: $('syncMasterBtn'),
         syncSlaveBtn: $('syncSlaveBtn'),
-        slavePlayBtn: $('slavePlayBtn'),
+        patMidiModeSeg: $('patMidiModeSeg'),
         clockLed: $('clockLed'),
         cpuVal: $('cpuVal'),
         voiceVal: $('voiceVal'),
@@ -3245,48 +3275,70 @@
         }
       });
 
+      function normalizePatternMidiMode(raw) {
+        const s = String(raw || 'PLAY').toUpperCase();
+        if (s === 'DISABLE' || s === 'OFF' || s === 'NOPLAY') return 'DISABLE';
+        if (s === 'AUTOIMPORT' || s === 'IMPORT') return 'AUTOIMPORT';
+        return 'PLAY';
+      }
+
       function applySyncModeUI(mode, notifyBackend) {
         const normalized = mode === 'EXTERNAL' ? 'EXTERNAL' : 'INTERNAL';
         state.syncMode = normalized;
         ui.syncMasterBtn.classList.toggle('active', normalized === 'INTERNAL');
         ui.syncSlaveBtn.classList.toggle('active', normalized === 'EXTERNAL');
         ui.modalSyncSelect.value = normalized;
-        ui.slavePlayBtn.style.display = normalized === 'EXTERNAL' ? 'inline-flex' : 'none';
         if (notifyBackend) {
           void invoke('transport_set_sync_mode', { mode: normalized });
           if (!IS_NATIVE) {
             try { localStorage.setItem('hybrid12_sync_mode', normalized); } catch {}
           }
           if (normalized === 'EXTERNAL') {
-            setStatus(state.slavePlayPattern
-              ? 'MIDI Slave: Play Pattern on external Start (0xFA / 0xF8)'
-              : 'MIDI Slave: Do Not Play Pattern (receiving MIDI notes only)');
+            if (state.patternMidiMode === 'DISABLE') {
+              setStatus('MIDI Slave · Patterns Disabled (receiving external MIDI notes only)');
+            } else if (state.patternMidiMode === 'AUTOIMPORT') {
+              setStatus('MIDI Slave · Auto-Import MIDI Notes into active pattern');
+            } else {
+              setStatus('MIDI Slave · Play Pattern on external Start (0xFA / 0xF8)');
+            }
           }
         }
       }
 
-      function applySlavePlayPatternUI(playPattern, notifyBackend) {
-        const enabled = Boolean(playPattern);
-        state.slavePlayPattern = enabled;
-        ui.slavePlayBtn.textContent = enabled ? 'Play Pattern' : 'No Pattern';
-        ui.slavePlayBtn.classList.toggle('active', enabled);
-        ui.modalSlavePlaySelect.value = enabled ? 'play' : 'noplay';
+      function applyPatternMidiModeUI(mode, notifyBackend) {
+        const normalized = normalizePatternMidiMode(mode);
+        state.patternMidiMode = normalized;
+        ui.modalSlavePlaySelect.value = normalized;
+        ui.patMidiModeSeg.querySelectorAll('button').forEach((btn) => {
+          const m = btn.dataset.mode;
+          btn.classList.toggle('active', m === 'PLAY' && normalized === 'PLAY');
+          btn.classList.toggle('active-off', m === 'DISABLE' && normalized === 'DISABLE');
+          btn.classList.toggle('active-import', m === 'AUTOIMPORT' && normalized === 'AUTOIMPORT');
+        });
+        ui.seqArea.classList.toggle('patterns-disabled', normalized === 'DISABLE');
+        ui.seqArea.classList.toggle('patterns-importing', normalized === 'AUTOIMPORT');
         if (notifyBackend) {
-          void invoke('transport_set_slave_play_pattern', { playPattern: enabled });
+          void invoke('transport_set_pattern_midi_mode', { mode: normalized });
           if (!IS_NATIVE) {
-            try { localStorage.setItem('hybrid12_slave_play_pattern', enabled ? '1' : '0'); } catch {}
+            try { localStorage.setItem('hybrid12_pattern_midi_mode', normalized); } catch {}
           }
-          setStatus(enabled
-            ? 'MIDI Slave: Play Pattern on external MIDI Play'
-            : 'MIDI Slave: Do Not Play Pattern (receive MIDI notes only)');
+          if (normalized === 'DISABLE') {
+            setStatus('Patterns OFF · Receiving external MIDI notes without playing internal patterns');
+          } else if (normalized === 'AUTOIMPORT') {
+            setStatus('MIDI Auto-Import ON · Incoming external MIDI notes write live into active pattern');
+          } else {
+            setStatus('Patterns PLAY · Internal step sequencer active');
+          }
         }
       }
 
       ui.syncMasterBtn.addEventListener('click', () => applySyncModeUI('INTERNAL', true));
       ui.syncSlaveBtn.addEventListener('click', () => applySyncModeUI('EXTERNAL', true));
       ui.modalSyncSelect.addEventListener('change', () => applySyncModeUI(ui.modalSyncSelect.value, true));
-      ui.slavePlayBtn.addEventListener('click', () => applySlavePlayPatternUI(!state.slavePlayPattern, true));
-      ui.modalSlavePlaySelect.addEventListener('change', () => applySlavePlayPatternUI(ui.modalSlavePlaySelect.value === 'play', true));
+      ui.patMidiModeSeg.querySelectorAll('button').forEach((btn) => {
+        btn.addEventListener('click', () => applyPatternMidiModeUI(btn.dataset.mode, true));
+      });
+      ui.modalSlavePlaySelect.addEventListener('change', () => applyPatternMidiModeUI(ui.modalSlavePlaySelect.value, true));
 
       ui.lenSeg.querySelectorAll('button').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -3534,10 +3586,14 @@
         ]);
         if (info) populateAudioControls(info, saved);
         if (midiDevs) populateMidiControls(midiDevs);
-        if (saved && typeof saved.slavePlayPattern === 'boolean') {
-          applySlavePlayPatternUI(saved.slavePlayPattern, false);
+        if (saved) {
+          if (saved.patternMidiMode) {
+            applyPatternMidiModeUI(saved.patternMidiMode, false);
+          } else if (typeof saved.slavePlayPattern === 'boolean') {
+            applyPatternMidiModeUI(saved.slavePlayPattern ? 'PLAY' : 'DISABLE', false);
+          }
+          if (saved.syncMode) applySyncModeUI(saved.syncMode, false);
         }
-        if (saved && saved.syncMode) applySyncModeUI(saved.syncMode, false);
         updateIoSummaryLabel();
       }
 
@@ -3679,6 +3735,39 @@
         state.activeVoices = frame.activeVoices || 0;
         if (frame.midiRx) state.midiRxFlash = 1.0;
         if (frame.midiTx) state.midiTxFlash = 1.0;
+
+        // Apply live MIDI Auto-Import / REC pattern mutations sent from RT thread
+        if (typeof frame.clearedPatternSlot === 'number' && frame.clearedPatternSlot < PATTERN_SLOTS) {
+          const cleared = state.patterns[frame.clearedPatternSlot];
+          for (let t = 0; t < TRACK_COUNT; t++) {
+            for (let s = 0; s < MAX_STEPS; s++) cleared.steps[t][s].active = false;
+          }
+          if (frame.clearedPatternSlot === state.currentPattern) {
+            refreshSequencerGridValues();
+          }
+        }
+        if (frame.capturedCount > 0 && Array.isArray(frame.capturedSteps)) {
+          const n = Math.min(frame.capturedCount, frame.capturedSteps.length);
+          let lastImported = null;
+          for (let i = 0; i < n; i++) {
+            const ev = frame.capturedSteps[i];
+            if (!ev || ev.slot >= PATTERN_SLOTS || ev.track >= TRACK_COUNT || ev.step >= MAX_STEPS) continue;
+            const cell = state.patterns[ev.slot].steps[ev.track][ev.step];
+            cell.active = true;
+            cell.velocity = clamp(ev.velocity || 0.85, 0.15, 1.0);
+            cell.probability = 1.0;
+            lastImported = ev;
+            if (ev.slot === state.currentPattern) {
+              const col = ev.step - state.page * 16;
+              if (col >= 0 && col < 16) {
+                paintStepCell(ev.track, col);
+              }
+            }
+          }
+          if (lastImported && state.patternMidiMode === 'AUTOIMPORT') {
+            setStatus(`Imported MIDI -> P${lastImported.slot + 1} T${lastImported.track + 1} Step ${lastImported.step + 1} (vel ${Math.round(lastImported.velocity * 100)}%)`);
+          }
+        }
       }
 
       async function initNative() {
@@ -3789,14 +3878,16 @@
                   state.trackSteps[t] = (state.trackSteps[t] + 1) % pat.trackLengths[t];
                 }
               }
-              const activePat = state.patterns[state.currentPattern];
-              const anySolo = state.tracks.some((tr) => tr.params.solo);
-              for (let t = 0; t < TRACK_COUNT; t++) {
-                const sIdx = state.trackSteps[t];
-                const cell = activePat.steps[t][sIdx];
-                const audible = anySolo ? state.tracks[t].params.solo : !state.tracks[t].params.mute;
-                if (cell.active && audible && Math.random() <= cell.probability) {
-                  triggerWebTrack(t, cell.velocity);
+              if (state.patternMidiMode === 'PLAY') {
+                const activePat = state.patterns[state.currentPattern];
+                const anySolo = state.tracks.some((tr) => tr.params.solo);
+                for (let t = 0; t < TRACK_COUNT; t++) {
+                  const sIdx = state.trackSteps[t];
+                  const cell = activePat.steps[t][sIdx];
+                  const audible = anySolo ? state.tracks[t].params.solo : !state.tracks[t].params.mute;
+                  if (cell.active && audible && Math.random() <= cell.probability) {
+                    triggerWebTrack(t, cell.velocity);
+                  }
                 }
               }
             }
@@ -3860,8 +3951,13 @@
         void initNative();
       } else {
         try {
-          const savedSlavePlay = localStorage.getItem('hybrid12_slave_play_pattern');
-          if (savedSlavePlay !== null) applySlavePlayPatternUI(savedSlavePlay === '1', false);
+          const savedMode = localStorage.getItem('hybrid12_pattern_midi_mode');
+          if (savedMode) {
+            applyPatternMidiModeUI(savedMode, false);
+          } else {
+            const savedSlavePlay = localStorage.getItem('hybrid12_slave_play_pattern');
+            if (savedSlavePlay !== null) applyPatternMidiModeUI(savedSlavePlay === '1' ? 'PLAY' : 'DISABLE', false);
+          }
           const savedSync = localStorage.getItem('hybrid12_sync_mode');
           if (savedSync) applySyncModeUI(savedSync, false);
         } catch {}

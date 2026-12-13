@@ -26,6 +26,35 @@ pub enum SyncMode {
     External,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum PatternMidiMode {
+    Play,
+    Disable,
+    AutoImport,
+}
+
+impl PatternMidiMode {
+    pub fn from_setting(s: &str) -> Self {
+        if s.eq_ignore_ascii_case("DISABLE") || s.eq_ignore_ascii_case("OFF") {
+            Self::Disable
+        } else if s.eq_ignore_ascii_case("AUTOIMPORT") || s.eq_ignore_ascii_case("IMPORT") {
+            Self::AutoImport
+        } else {
+            Self::Play
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapturedStepEvent {
+    pub slot: usize,
+    pub track: usize,
+    pub step: usize,
+    pub velocity: f32,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct StepCell {
     pub active: bool,
@@ -115,6 +144,7 @@ pub enum AudioCommand {
     SetMasterVolume(f32),
     SetSyncMode(SyncMode),
     SetSlavePlayPattern(bool),
+    SetPatternMidiMode(PatternMidiMode),
 
     // External MIDI Slave Clock
     ExternalClockTick { estimated_bpm: f32 },
@@ -150,6 +180,7 @@ pub enum AudioCommand {
 pub struct TelemetryFrame {
     pub playing: bool,
     pub sync_mode: SyncMode,
+    pub pattern_midi_mode: PatternMidiMode,
     pub clock_locked: bool,
     pub bpm: f32,
     pub current_pattern: usize,
@@ -165,6 +196,9 @@ pub struct TelemetryFrame {
     pub active_voices: u32,
     pub midi_rx: bool,
     pub midi_tx: bool,
+    pub captured_count: usize,
+    pub captured_steps: [CapturedStepEvent; 16],
+    pub cleared_pattern_slot: Option<usize>,
 }
 
 impl Default for TelemetryFrame {
@@ -172,6 +206,7 @@ impl Default for TelemetryFrame {
         Self {
             playing: false,
             sync_mode: SyncMode::Internal,
+            pattern_midi_mode: PatternMidiMode::Play,
             clock_locked: false,
             bpm: 120.0,
             current_pattern: 0,
@@ -187,6 +222,9 @@ impl Default for TelemetryFrame {
             active_voices: 0,
             midi_rx: false,
             midi_tx: false,
+            captured_count: 0,
+            captured_steps: [CapturedStepEvent::default(); 16],
+            cleared_pattern_slot: None,
         }
     }
 }
@@ -234,11 +272,11 @@ struct EngineShadowState {
     swing: f32,
     master_volume: f32,
     sync_mode: SyncMode,
-    slave_play_pattern: bool,
+    pattern_midi_mode: PatternMidiMode,
     current_pattern: usize,
     track_params: [TrackDspParams; TRACK_COUNT],
     track_samples: [Option<Arc<SampleBuffer>>; TRACK_COUNT],
-    patterns: [PatternBankSlot; PATTERN_SLOTS],
+    patterns: Arc<Mutex<[PatternBankSlot; PATTERN_SLOTS]>>,
     fx_params: MasterFxParams,
 }
 
@@ -274,11 +312,11 @@ impl EngineShadowState {
             swing: 0.54,
             master_volume: 0.82,
             sync_mode: SyncMode::Internal,
-            slave_play_pattern: true,
+            pattern_midi_mode: PatternMidiMode::Play,
             current_pattern: 0,
             track_params,
             track_samples: std::array::from_fn(|_| None),
-            patterns,
+            patterns: Arc::new(Mutex::new(patterns)),
             fx_params: factory.fx,
         }
     }
@@ -296,7 +334,7 @@ struct SequencerDsp {
     playing: bool,
     recording: bool,
     sync_mode: SyncMode,
-    slave_play_pattern: bool,
+    pattern_midi_mode: PatternMidiMode,
     bpm: f32,
     swing: f32, // 0.50 (straight) .. 0.75 (heavy triplet swing)
     master_volume: f32,
@@ -318,6 +356,11 @@ struct SequencerDsp {
     ext_samples_since_tick: usize,
     clock_locked: bool,
 
+    // Live MIDI Auto-Import / REC Step Sync Buffer (zero RT allocations)
+    captured_steps: [CapturedStepEvent; 16],
+    captured_count: usize,
+    cleared_pattern_slot: Option<usize>,
+
     // Telemetry cadence
     telemetry_accum: usize,
     telemetry_interval: usize,
@@ -335,16 +378,21 @@ impl SequencerDsp {
                 let _ = voices[i].replace_sample(Some(Arc::clone(buf)));
             }
         }
+        let cloned_patterns = shadow
+            .patterns
+            .lock()
+            .map(|p| p.clone())
+            .unwrap_or_else(|_| std::array::from_fn(|_| PatternBankSlot::default()));
         Self {
             sample_rate: sr,
             voices,
             fx: FxEngine::new(sr, shadow.fx_params),
             limiter: MasterBrickwallLimiter::new(),
-            patterns: shadow.patterns.clone(),
+            patterns: cloned_patterns,
             playing: false,
             recording: false,
             sync_mode: shadow.sync_mode,
-            slave_play_pattern: shadow.slave_play_pattern,
+            pattern_midi_mode: shadow.pattern_midi_mode,
             bpm: shadow.bpm,
             swing: shadow.swing,
             master_volume: shadow.master_volume,
@@ -360,6 +408,9 @@ impl SequencerDsp {
             ext_has_pending_step: false,
             ext_samples_since_tick: sr as usize,
             clock_locked: false,
+            captured_steps: [CapturedStepEvent::default(); 16],
+            captured_count: 0,
+            cleared_pattern_slot: None,
             telemetry_accum: 0,
             telemetry_interval: ((sr / 60.0).round() as usize).max(256),
             telemetry_frame: TelemetryFrame::default(),
@@ -420,6 +471,10 @@ impl SequencerDsp {
     }
 
     fn fire_current_step(&mut self, midi_out_tx: &Sender<MidiOutEvent>) {
+        // Suppress internal pattern playback when Disabled or Auto-Importing external MIDI notes
+        if self.pattern_midi_mode != PatternMidiMode::Play {
+            return;
+        }
         let pat_idx = self.current_pattern;
         let any_solo = self.voices.iter().any(|v| v.params.solo);
 
@@ -511,13 +566,25 @@ impl SequencerDsp {
                 self.ext_has_pending_step = false;
                 if mode == SyncMode::Internal {
                     self.clock_locked = false;
-                } else if !self.slave_play_pattern {
+                } else if self.pattern_midi_mode == PatternMidiMode::Disable {
                     self.playing = false;
                 }
             }
             AudioCommand::SetSlavePlayPattern(enabled) => {
-                self.slave_play_pattern = enabled;
-                if self.sync_mode == SyncMode::External && !enabled {
+                let next_mode = if enabled {
+                    PatternMidiMode::Play
+                } else {
+                    PatternMidiMode::Disable
+                };
+                self.pattern_midi_mode = next_mode;
+                if self.sync_mode == SyncMode::External && next_mode == PatternMidiMode::Disable {
+                    self.playing = false;
+                    self.ext_has_pending_step = false;
+                }
+            }
+            AudioCommand::SetPatternMidiMode(mode) => {
+                self.pattern_midi_mode = mode;
+                if mode == PatternMidiMode::Disable && self.sync_mode == SyncMode::External {
                     self.playing = false;
                     self.ext_has_pending_step = false;
                 }
@@ -526,18 +593,32 @@ impl SequencerDsp {
                 if self.sync_mode == SyncMode::External {
                     self.master_step = 0;
                     self.track_steps = [0; TRACK_COUNT];
+                    self.sample_in_step = 0.0;
                     self.ext_tick_count = 0;
                     self.ext_has_pending_step = false;
-                    if self.slave_play_pattern {
-                        self.playing = true;
-                        self.fire_current_step(midi_out_tx);
-                    } else {
-                        self.playing = false;
+                    match self.pattern_midi_mode {
+                        PatternMidiMode::Play => {
+                            self.playing = true;
+                            self.fire_current_step(midi_out_tx);
+                        }
+                        PatternMidiMode::AutoImport => {
+                            // Clear active pattern cleanly on DAW Start so incoming MIDI notes populate fresh
+                            self.patterns[self.current_pattern].steps =
+                                [[StepCell::default(); MAX_STEPS]; TRACK_COUNT];
+                            self.cleared_pattern_slot = Some(self.current_pattern);
+                            self.captured_count = 0;
+                            self.playing = true;
+                        }
+                        PatternMidiMode::Disable => {
+                            self.playing = false;
+                        }
                     }
                 }
             }
             AudioCommand::ExternalContinue => {
-                if self.sync_mode == SyncMode::External && self.slave_play_pattern {
+                if self.sync_mode == SyncMode::External
+                    && self.pattern_midi_mode != PatternMidiMode::Disable
+                {
                     self.playing = true;
                 }
             }
@@ -552,15 +633,19 @@ impl SequencerDsp {
                     self.bpm = estimated_bpm.clamp(40.0, 240.0);
                     self.ext_samples_since_tick = 0;
                     self.clock_locked = true;
-                    if self.playing && self.slave_play_pattern {
+                    if self.playing && self.pattern_midi_mode != PatternMidiMode::Disable {
                         // 24 PPQN -> 6 MIDI Clock ticks per 16th-note step
                         self.ext_tick_count = (self.ext_tick_count + 1) % 6;
                         if self.ext_tick_count == 0 {
                             let next_is_odd = (self.master_step + 1) % 2 == 1;
-                            let swing_extra = ((self.swing - 0.50).max(0.0) * 2.0)
-                                * (60.0 / self.bpm)
-                                * 0.25
-                                * self.sample_rate;
+                            let swing_extra = if self.pattern_midi_mode == PatternMidiMode::Play {
+                                ((self.swing - 0.50).max(0.0) * 2.0)
+                                    * (60.0 / self.bpm)
+                                    * 0.25
+                                    * self.sample_rate
+                            } else {
+                                0.0
+                            };
                             if next_is_odd && swing_extra > 4.0 {
                                 self.ext_pending_swing_samples = swing_extra as usize;
                                 self.ext_has_pending_step = true;
@@ -664,14 +749,54 @@ impl SequencerDsp {
             } => {
                 if track < TRACK_COUNT {
                     self.trigger_track_with_choke(track, velocity, !from_midi, midi_out_tx);
-                    // Real-time Step Recording when REC is armed during playback
-                    if self.playing && self.recording {
-                        let step_idx = self.track_steps[track];
-                        self.patterns[self.current_pattern].steps[track][step_idx] = StepCell {
+
+                    let auto_import_hit =
+                        from_midi && self.pattern_midi_mode == PatternMidiMode::AutoImport;
+                    if auto_import_hit && !self.playing {
+                        // Auto-arm step timeline on first external MIDI note (even if DAW sends no 0xFA)
+                        self.playing = true;
+                        self.master_step = 0;
+                        self.track_steps = [0; TRACK_COUNT];
+                        self.sample_in_step = 0.0;
+                        self.ext_tick_count = 0;
+                    }
+
+                    // Live capture for Auto-Import MIDI Notes OR manual REC overdub
+                    if auto_import_hit || (self.playing && self.recording) {
+                        let pat_idx = self.current_pattern;
+                        let t_len = self.patterns[pat_idx].track_lengths[track].clamp(1, MAX_STEPS);
+                        let mut step_idx = self.track_steps[track] % t_len;
+
+                        // Quantize slightly early hits to the upcoming 16th-note step
+                        let snap_next = if self.sync_mode == SyncMode::External && self.clock_locked {
+                            self.ext_tick_count >= 4
+                        } else {
+                            let step_dur = self.step_duration_samples(self.master_step);
+                            step_dur > 1.0 && self.sample_in_step > step_dur * 0.65
+                        };
+                        if snap_next {
+                            step_idx = (step_idx + 1) % t_len;
+                        }
+
+                        let vel = velocity.clamp(0.15, 1.0);
+                        self.patterns[pat_idx].steps[track][step_idx] = StepCell {
                             active: true,
-                            velocity: velocity.clamp(0.15, 1.0),
+                            velocity: vel,
                             probability: 1.0,
                         };
+                        let ev = CapturedStepEvent {
+                            slot: pat_idx,
+                            track,
+                            step: step_idx,
+                            velocity: vel,
+                        };
+                        if self.captured_count < self.captured_steps.len() {
+                            self.captured_steps[self.captured_count] = ev;
+                            self.captured_count += 1;
+                        } else {
+                            let last = self.captured_steps.len() - 1;
+                            self.captured_steps[last] = ev;
+                        }
                     }
                 }
             }
@@ -712,6 +837,17 @@ impl SequencerDsp {
                     self.advance_step(midi_out_tx);
                 } else {
                     self.ext_pending_swing_samples -= 1;
+                }
+            } else if self.playing
+                && !self.clock_locked
+                && self.pattern_midi_mode == PatternMidiMode::AutoImport
+            {
+                // Fallback freewheel step clock when receiving external MIDI notes without 0xF8 clock
+                let step_dur = self.step_duration_samples(self.master_step);
+                self.sample_in_step += 1.0;
+                if self.sample_in_step >= step_dur {
+                    self.sample_in_step -= step_dur;
+                    self.advance_step(midi_out_tx);
                 }
             }
         }
@@ -797,6 +933,7 @@ impl SequencerDsp {
             self.telemetry_accum = 0;
             self.telemetry_frame.playing = self.playing;
             self.telemetry_frame.sync_mode = self.sync_mode;
+            self.telemetry_frame.pattern_midi_mode = self.pattern_midi_mode;
             self.telemetry_frame.clock_locked = self.clock_locked;
             self.telemetry_frame.bpm = self.bpm;
             self.telemetry_frame.current_pattern = self.current_pattern;
@@ -814,8 +951,14 @@ impl SequencerDsp {
             self.telemetry_frame.active_voices = active_voices;
             self.telemetry_frame.midi_rx = atomics.midi_rx_led.swap(false, Ordering::Relaxed);
             self.telemetry_frame.midi_tx = atomics.midi_tx_led.swap(false, Ordering::Relaxed);
+            self.telemetry_frame.captured_count = self.captured_count;
+            self.telemetry_frame.captured_steps = self.captured_steps;
+            self.telemetry_frame.cleared_pattern_slot = self.cleared_pattern_slot;
 
-            let _ = telemetry_tx.try_send(self.telemetry_frame);
+            if telemetry_tx.try_send(self.telemetry_frame).is_ok() {
+                self.captured_count = 0;
+                self.cleared_pattern_slot = None;
+            }
         }
     }
 }
@@ -853,10 +996,49 @@ impl AudioEngine {
             Arc::new(Mutex::new(None));
         let atomics = Arc::new(RtAtomics::new(rx_led, tx_led));
 
+        let available_drivers = list_available_drivers();
+        let default_driver = available_drivers
+            .first()
+            .cloned()
+            .unwrap_or_else(|| format!("{:?}", cpal::default_host().id()));
+
+        let mut shadow = EngineShadowState::new();
+        shadow.sync_mode = if initial_settings.sync_mode.eq_ignore_ascii_case("EXTERNAL") {
+            SyncMode::External
+        } else {
+            SyncMode::Internal
+        };
+        shadow.pattern_midi_mode =
+            PatternMidiMode::from_setting(initial_settings.effective_pattern_midi_mode());
+
         // Background 60fps telemetry forwarder thread (outside RT audio callback)
+        // Also mirrors live MIDI auto-imported steps back into host shadow patterns
         let chan_ref = Arc::clone(&telemetry_channel);
+        let shadow_pats_ref = Arc::clone(&shadow.patterns);
         thread::spawn(move || {
             while let Ok(frame) = telemetry_rx.recv() {
+                if frame.cleared_pattern_slot.is_some() || frame.captured_count > 0 {
+                    if let Ok(mut pats) = shadow_pats_ref.lock() {
+                        if let Some(slot) = frame.cleared_pattern_slot {
+                            if slot < PATTERN_SLOTS {
+                                pats[slot].steps = [[StepCell::default(); MAX_STEPS]; TRACK_COUNT];
+                            }
+                        }
+                        let n = frame.captured_count.min(frame.captured_steps.len());
+                        for ev in frame.captured_steps.iter().take(n) {
+                            if ev.slot < PATTERN_SLOTS
+                                && ev.track < TRACK_COUNT
+                                && ev.step < MAX_STEPS
+                            {
+                                pats[ev.slot].steps[ev.track][ev.step] = StepCell {
+                                    active: true,
+                                    velocity: ev.velocity.clamp(0.15, 1.0),
+                                    probability: 1.0,
+                                };
+                            }
+                        }
+                    }
+                }
                 if let Ok(guard) = chan_ref.lock() {
                     if let Some(ch) = guard.as_ref() {
                         let _ = ch.send(frame);
@@ -871,20 +1053,6 @@ impl AudioEngine {
                 drop(old_buf);
             }
         });
-
-        let available_drivers = list_available_drivers();
-        let default_driver = available_drivers
-            .first()
-            .cloned()
-            .unwrap_or_else(|| format!("{:?}", cpal::default_host().id()));
-
-        let mut shadow = EngineShadowState::new();
-        shadow.sync_mode = if initial_settings.sync_mode.eq_ignore_ascii_case("EXTERNAL") {
-            SyncMode::External
-        } else {
-            SyncMode::Internal
-        };
-        shadow.slave_play_pattern = initial_settings.slave_play_pattern;
 
         let mut engine = Self {
             cmd_tx,
@@ -934,7 +1102,11 @@ impl AudioEngine {
     }
 
     pub fn export_patterns_json(&self) -> Vec<PatternJson> {
-        self.shadow.patterns.iter().map(|p| p.to_json()).collect()
+        self.shadow
+            .patterns
+            .lock()
+            .map(|pats| pats.iter().map(|p| p.to_json()).collect())
+            .unwrap_or_default()
     }
 
     pub fn current_fx_params(&self) -> MasterFxParams {
@@ -948,20 +1120,31 @@ impl AudioEngine {
             AudioCommand::SetSwing(s) => self.shadow.swing = s.clamp(0.50, 0.75),
             AudioCommand::SetMasterVolume(v) => self.shadow.master_volume = v.clamp(0.0, 1.2),
             AudioCommand::SetSyncMode(m) => self.shadow.sync_mode = *m,
-            AudioCommand::SetSlavePlayPattern(v) => self.shadow.slave_play_pattern = *v,
+            AudioCommand::SetSlavePlayPattern(v) => {
+                self.shadow.pattern_midi_mode = if *v {
+                    PatternMidiMode::Play
+                } else {
+                    PatternMidiMode::Disable
+                };
+            }
+            AudioCommand::SetPatternMidiMode(m) => self.shadow.pattern_midi_mode = *m,
             AudioCommand::SetMasterFx(fx) => self.shadow.fx_params = *fx,
             AudioCommand::SelectPattern { slot, .. } if *slot < PATTERN_SLOTS => {
                 self.shadow.current_pattern = *slot;
             }
             AudioCommand::SetPatternLength { slot, length } if *slot < PATTERN_SLOTS => {
-                self.shadow.patterns[*slot].length = (*length).clamp(16, MAX_STEPS);
+                if let Ok(mut pats) = self.shadow.patterns.lock() {
+                    pats[*slot].length = (*length).clamp(16, MAX_STEPS);
+                }
             }
             AudioCommand::SetTrackLength {
                 slot,
                 track,
                 length,
             } if *slot < PATTERN_SLOTS && *track < TRACK_COUNT => {
-                self.shadow.patterns[*slot].track_lengths[*track] = (*length).clamp(1, MAX_STEPS);
+                if let Ok(mut pats) = self.shadow.patterns.lock() {
+                    pats[*slot].track_lengths[*track] = (*length).clamp(1, MAX_STEPS);
+                }
             }
             AudioCommand::SetStep {
                 slot,
@@ -971,17 +1154,23 @@ impl AudioEngine {
                 velocity,
                 probability,
             } if *slot < PATTERN_SLOTS && *track < TRACK_COUNT && *step < MAX_STEPS => {
-                self.shadow.patterns[*slot].steps[*track][*step] = StepCell {
-                    active: *active,
-                    velocity: velocity.clamp(0.05, 1.0),
-                    probability: probability.clamp(0.0, 1.0),
-                };
+                if let Ok(mut pats) = self.shadow.patterns.lock() {
+                    pats[*slot].steps[*track][*step] = StepCell {
+                        active: *active,
+                        velocity: velocity.clamp(0.05, 1.0),
+                        probability: probability.clamp(0.0, 1.0),
+                    };
+                }
             }
             AudioCommand::ClearPattern { slot } if *slot < PATTERN_SLOTS => {
-                self.shadow.patterns[*slot].steps = [[StepCell::default(); MAX_STEPS]; TRACK_COUNT];
+                if let Ok(mut pats) = self.shadow.patterns.lock() {
+                    pats[*slot].steps = [[StepCell::default(); MAX_STEPS]; TRACK_COUNT];
+                }
             }
             AudioCommand::LoadPatternSlot { slot, data } if *slot < PATTERN_SLOTS => {
-                self.shadow.patterns[*slot] = (**data).clone();
+                if let Ok(mut pats) = self.shadow.patterns.lock() {
+                    pats[*slot] = (**data).clone();
+                }
             }
             AudioCommand::SetTrackParams { track, params } if *track < TRACK_COUNT => {
                 self.shadow.track_params[*track] = *params;
