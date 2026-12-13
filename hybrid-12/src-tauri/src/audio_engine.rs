@@ -143,7 +143,6 @@ pub enum AudioCommand {
     SetSwing(f32),
     SetMasterVolume(f32),
     SetSyncMode(SyncMode),
-    SetSlavePlayPattern(bool),
     SetPatternMidiMode(PatternMidiMode),
 
     // External MIDI Slave Clock
@@ -568,18 +567,6 @@ impl SequencerDsp {
                     self.clock_locked = false;
                 } else if self.pattern_midi_mode == PatternMidiMode::Disable {
                     self.playing = false;
-                }
-            }
-            AudioCommand::SetSlavePlayPattern(enabled) => {
-                let next_mode = if enabled {
-                    PatternMidiMode::Play
-                } else {
-                    PatternMidiMode::Disable
-                };
-                self.pattern_midi_mode = next_mode;
-                if self.sync_mode == SyncMode::External && next_mode == PatternMidiMode::Disable {
-                    self.playing = false;
-                    self.ext_has_pending_step = false;
                 }
             }
             AudioCommand::SetPatternMidiMode(mode) => {
@@ -1120,13 +1107,6 @@ impl AudioEngine {
             AudioCommand::SetSwing(s) => self.shadow.swing = s.clamp(0.50, 0.75),
             AudioCommand::SetMasterVolume(v) => self.shadow.master_volume = v.clamp(0.0, 1.2),
             AudioCommand::SetSyncMode(m) => self.shadow.sync_mode = *m,
-            AudioCommand::SetSlavePlayPattern(v) => {
-                self.shadow.pattern_midi_mode = if *v {
-                    PatternMidiMode::Play
-                } else {
-                    PatternMidiMode::Disable
-                };
-            }
             AudioCommand::SetPatternMidiMode(m) => self.shadow.pattern_midi_mode = *m,
             AudioCommand::SetMasterFx(fx) => self.shadow.fx_params = *fx,
             AudioCommand::SelectPattern { slot, .. } if *slot < PATTERN_SLOTS => {

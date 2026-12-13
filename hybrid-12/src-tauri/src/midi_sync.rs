@@ -47,7 +47,6 @@ pub enum MidiOutEvent {
     NoteTrigger { note: u8, velocity: u8 },
     ClockTick,
     Start,
-    Continue,
     Stop,
 }
 
@@ -79,7 +78,6 @@ pub struct MidiSyncManager {
     cmd_tx: Sender<AudioCommand>,
     midi_out_tx: Sender<MidiOutEvent>,
     rx_led: Arc<AtomicBool>,
-    tx_led: Arc<AtomicBool>,
     app_handle: AppHandle,
     selected_in_id: String,
     selected_in_name: String,
@@ -102,7 +100,7 @@ impl MidiSyncManager {
 
         // Dedicated non-RT MIDI Output worker thread (receives lock-free clock & note events from audio thread)
         let worker_conn = Arc::clone(&out_conn);
-        let worker_tx_led = Arc::clone(&tx_led);
+        let worker_tx_led = tx_led;
         thread::spawn(move || {
             while let Ok(ev) = midi_out_rx.recv() {
                 if let Ok(mut guard) = worker_conn.lock() {
@@ -124,10 +122,6 @@ impl MidiSyncManager {
                                 let _ = conn.send(&[0xFA]);
                                 worker_tx_led.store(true, Ordering::Relaxed);
                             }
-                            MidiOutEvent::Continue => {
-                                let _ = conn.send(&[0xFB]);
-                                worker_tx_led.store(true, Ordering::Relaxed);
-                            }
                             MidiOutEvent::Stop => {
                                 let _ = conn.send(&[0xFC]);
                                 worker_tx_led.store(true, Ordering::Relaxed);
@@ -145,7 +139,6 @@ impl MidiSyncManager {
             cmd_tx,
             midi_out_tx,
             rx_led,
-            tx_led,
             app_handle,
             selected_in_id: "all".to_string(),
             selected_in_name: "all".to_string(),
