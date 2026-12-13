@@ -40,7 +40,7 @@ impl Default for StepCell {
     }
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct PatternBankSlot {
     pub length: usize,
     pub track_lengths: [usize; TRACK_COUNT],
