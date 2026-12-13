@@ -374,7 +374,7 @@
     }
 
     .workspace.mode-perc {
-      grid-template-columns: minmax(0, 1fr) 206px 0px;
+      grid-template-columns: minmax(0, 1fr) 206px;
     }
 
     .workspace.mode-perc .pane-swarm {
@@ -382,7 +382,7 @@
     }
 
     .workspace.mode-swarm {
-      grid-template-columns: 0px 206px minmax(0, 1fr);
+      grid-template-columns: 206px minmax(0, 1fr);
     }
 
     .workspace.mode-swarm .pane-perc {
@@ -835,9 +835,37 @@
       color: #07090e;
     }
 
+    @media (max-width: 1260px) {
+      .topbar {
+        gap: 10px;
+        padding: 0 10px;
+      }
+      .transport-bar {
+        gap: 8px;
+      }
+      .brand-mode {
+        display: none;
+      }
+      .master-vol input[type="range"] {
+        width: 58px;
+      }
+      .peak-track {
+        width: 40px;
+      }
+      .view-tab {
+        padding: 0 8px;
+      }
+    }
+
     @media (max-width: 1120px) {
       .workspace {
         grid-template-columns: minmax(0, 1fr) 176px minmax(0, 1fr);
+      }
+      .workspace.mode-perc {
+        grid-template-columns: minmax(0, 1fr) 176px;
+      }
+      .workspace.mode-swarm {
+        grid-template-columns: 176px minmax(0, 1fr);
       }
       .macro-grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
