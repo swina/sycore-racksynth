@@ -414,11 +414,11 @@
 
     .seq-head-row, .track-row {
       display: grid;
-      grid-template-columns: 306px repeat(16, minmax(20px, 40px));
+      grid-template-columns: 350px repeat(16, minmax(20px, 40px));
       gap: 4px;
       align-items: center;
       width: 100%;
-      max-width: 1030px;
+      max-width: 1074px;
       margin: 0 auto;
     }
 
@@ -587,7 +587,7 @@
     }
 
     .t-len {
-      width: 30px;
+      width: 32px;
       height: 22px;
       background: var(--bg);
       border: 1px solid var(--border);
@@ -597,6 +597,14 @@
       text-align: center;
       color: var(--text-muted);
       flex-shrink: 0;
+      -moz-appearance: textfield;
+      appearance: textfield;
+    }
+
+    .t-len::-webkit-outer-spin-button,
+    .t-len::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
     }
 
     .step-cell {
