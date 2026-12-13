@@ -1,3 +1,4 @@
+use crate::fx_engine::{FxEngine, MasterFxParams};
 use crate::kit_manager::{
     build_factory_analog_kit, AppSettings, CcTargetParam, PatternJson, StepCellJson,
 };
@@ -136,8 +137,9 @@ pub enum AudioCommand {
     ClearPattern { slot: usize },
     LoadPatternSlot { slot: usize, data: Box<PatternBankSlot> },
 
-    // Track DSP & Sample Loading
+    // Track DSP, Master FX & Sample Loading
     SetTrackParams { track: usize, params: TrackDspParams },
+    SetMasterFx(MasterFxParams),
     ApplyCcValue { track: usize, param: CcTargetParam, norm: f32 },
     LoadTrackSample { track: usize, sample: Option<Arc<SampleBuffer>> },
     TriggerTrack { track: usize, velocity: f32, from_midi: bool },
@@ -159,6 +161,7 @@ pub struct TelemetryFrame {
     pub cpu_percent: f32,
     pub peak_l: f32,
     pub peak_r: f32,
+    pub comp_gr_db: f32,
     pub active_voices: u32,
     pub midi_rx: bool,
     pub midi_tx: bool,
@@ -180,6 +183,7 @@ impl Default for TelemetryFrame {
             cpu_percent: 0.0,
             peak_l: 0.0,
             peak_r: 0.0,
+            comp_gr_db: 0.0,
             active_voices: 0,
             midi_rx: false,
             midi_tx: false,
@@ -235,6 +239,7 @@ struct EngineShadowState {
     track_params: [TrackDspParams; TRACK_COUNT],
     track_samples: [Option<Arc<SampleBuffer>>; TRACK_COUNT],
     patterns: [PatternBankSlot; PATTERN_SLOTS],
+    fx_params: MasterFxParams,
 }
 
 impl EngineShadowState {
@@ -274,6 +279,7 @@ impl EngineShadowState {
             track_params,
             track_samples: std::array::from_fn(|_| None),
             patterns,
+            fx_params: factory.fx,
         }
     }
 }
@@ -283,6 +289,7 @@ impl EngineShadowState {
 struct SequencerDsp {
     sample_rate: f32,
     voices: [HybridTrackVoice; TRACK_COUNT],
+    fx: FxEngine,
     limiter: MasterBrickwallLimiter,
     patterns: [PatternBankSlot; PATTERN_SLOTS],
 
@@ -331,6 +338,7 @@ impl SequencerDsp {
         Self {
             sample_rate: sr,
             voices,
+            fx: FxEngine::new(sr, shadow.fx_params),
             limiter: MasterBrickwallLimiter::new(),
             patterns: shadow.patterns.clone(),
             playing: false,
@@ -620,6 +628,9 @@ impl SequencerDsp {
                     self.voices[track].params = params;
                 }
             }
+            AudioCommand::SetMasterFx(fx_params) => {
+                self.fx.params = fx_params;
+            }
             AudioCommand::ApplyCcValue { track, param, norm } => {
                 if track < TRACK_COUNT {
                     let p = &mut self.voices[track].params;
@@ -633,6 +644,8 @@ impl SequencerDsp {
                         CcTargetParam::Pan => p.pan = (n * 2.0) - 1.0,
                         CcTargetParam::Resonance => p.resonance = n,
                         CcTargetParam::StartTrim => p.start_trim = n * 0.90,
+                        CcTargetParam::ReverbSend => p.reverb_send = n,
+                        CcTargetParam::DelaySend => p.delay_send = n,
                     }
                 }
             }
@@ -703,10 +716,14 @@ impl SequencerDsp {
             }
         }
 
-        // 2. Render all 12 Hybrid Synth + Sample Tracks
+        // 2. Render all 12 Hybrid Synth + Sample Tracks + Reverb/Delay Aux Sends
         let any_solo = self.voices.iter().any(|v| v.params.solo);
         let mut sum_l = 0.0_f32;
         let mut sum_r = 0.0_f32;
+        let mut rev_l = 0.0_f32;
+        let mut rev_r = 0.0_f32;
+        let mut dly_l = 0.0_f32;
+        let mut dly_r = 0.0_f32;
 
         for v in &mut self.voices {
             let audible = if any_solo {
@@ -717,12 +734,34 @@ impl SequencerDsp {
             let (vl, vr) = v.process(self.sample_rate, audible);
             sum_l += vl;
             sum_r += vr;
+            let rs = v.params.reverb_send.clamp(0.0, 1.0);
+            if rs > 0.001 {
+                rev_l += vl * rs;
+                rev_r += vr * rs;
+            }
+            let ds = v.params.delay_send.clamp(0.0, 1.0);
+            if ds > 0.001 {
+                dly_l += vl * ds;
+                dly_r += vr * ds;
+            }
         }
 
-        // 3. Master Gain + Transparent Brickwall Compressor/Limiter
+        // 3. Master FX Bus (Chorus -> Delay/Reverb Returns -> Glue Compressor)
+        let (fx_l, fx_r) = self.fx.process(
+            sum_l,
+            sum_r,
+            rev_l,
+            rev_r,
+            dly_l,
+            dly_r,
+            self.sample_rate,
+            self.bpm,
+        );
+
+        // 4. Master Gain + Transparent Brickwall Safety Limiter
         self.smooth_master += (self.master_volume - self.smooth_master) * 0.002;
-        let pre_l = sum_l * self.smooth_master * 0.88;
-        let pre_r = sum_r * self.smooth_master * 0.88;
+        let pre_l = fx_l * self.smooth_master * 0.88;
+        let pre_r = fx_r * self.smooth_master * 0.88;
         self.limiter.process(pre_l, pre_r, self.sample_rate)
     }
 
@@ -771,6 +810,7 @@ impl SequencerDsp {
             self.telemetry_frame.cpu_percent = cpu_pct;
             self.telemetry_frame.peak_l = peak_l;
             self.telemetry_frame.peak_r = peak_r;
+            self.telemetry_frame.comp_gr_db = self.fx.comp_gr_db();
             self.telemetry_frame.active_voices = active_voices;
             self.telemetry_frame.midi_rx = atomics.midi_rx_led.swap(false, Ordering::Relaxed);
             self.telemetry_frame.midi_tx = atomics.midi_tx_led.swap(false, Ordering::Relaxed);
@@ -897,6 +937,10 @@ impl AudioEngine {
         self.shadow.patterns.iter().map(|p| p.to_json()).collect()
     }
 
+    pub fn current_fx_params(&self) -> MasterFxParams {
+        self.shadow.fx_params
+    }
+
     pub fn send(&mut self, cmd: AudioCommand) {
         // Mirror stateful mutations into shadow so hot-swapping audio devices preserves state
         match &cmd {
@@ -905,6 +949,7 @@ impl AudioEngine {
             AudioCommand::SetMasterVolume(v) => self.shadow.master_volume = v.clamp(0.0, 1.2),
             AudioCommand::SetSyncMode(m) => self.shadow.sync_mode = *m,
             AudioCommand::SetSlavePlayPattern(v) => self.shadow.slave_play_pattern = *v,
+            AudioCommand::SetMasterFx(fx) => self.shadow.fx_params = *fx,
             AudioCommand::SelectPattern { slot, .. } if *slot < PATTERN_SLOTS => {
                 self.shadow.current_pattern = *slot;
             }

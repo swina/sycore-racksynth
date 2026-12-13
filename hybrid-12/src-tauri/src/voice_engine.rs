@@ -68,6 +68,10 @@ pub struct TrackDspParams {
     pub drive: f32,        // 0.0 .. 1.0
     pub pan: f32,          // -1.0 .. +1.0
     pub level: f32,        // 0.0 .. 1.2
+    #[serde(default)]
+    pub reverb_send: f32,  // 0.0 .. 1.0
+    #[serde(default)]
+    pub delay_send: f32,   // 0.0 .. 1.0
     pub mute: bool,
     pub solo: bool,
     pub choke_group: u8,   // 0 = Off, 1..4 = Choke Group
@@ -90,6 +94,8 @@ impl Default for TrackDspParams {
             drive: 0.15,
             pan: 0.0,
             level: 0.85,
+            reverb_send: 0.0,
+            delay_send: 0.0,
             mute: false,
             solo: false,
             choke_group: 0,

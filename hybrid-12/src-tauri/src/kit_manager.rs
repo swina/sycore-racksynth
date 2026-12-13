@@ -1,3 +1,6 @@
+use crate::fx_engine::{
+    ChorusParams, CompressorParams, DelayDivision, DelayParams, MasterFxParams, ReverbParams,
+};
 use crate::voice_engine::{
     decode_wav_file, FilterType, SampleBuffer, SynthAlgo, TrackDspParams, VoiceMode, TRACK_COUNT,
 };
@@ -17,6 +20,8 @@ pub enum CcTargetParam {
     Pan,
     Resonance,
     StartTrim,
+    ReverbSend,
+    DelaySend,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -43,6 +48,8 @@ pub struct DrumKit {
     pub name: String,
     pub version: u32,
     pub tracks: Vec<TrackKitEntry>,
+    #[serde(default)]
+    pub fx: MasterFxParams,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -208,9 +215,13 @@ pub fn build_factory_analog_kit() -> DrumKit {
         ("FM BELL B",  SynthAlgo::PercFm,     9.0, 0.62, 0.94, 0.24, FilterType::Lp, 0.12,  0.40, 2, 51),
     ];
 
+    let default_rev = [0.0, 0.0, 0.24, 0.34, 0.22, 0.16, 0.18, 0.20, 0.12, 0.22, 0.30, 0.38];
+    let default_dly = [0.0, 0.0, 0.10, 0.22, 0.28, 0.08, 0.10, 0.14, 0.06, 0.12, 0.32, 0.36];
+
     let tracks = defs
         .iter()
-        .map(|(name, algo, tune, decay, cutoff, res, ft, drive, pan, choke, midi)| TrackKitEntry {
+        .enumerate()
+        .map(|(i, (name, algo, tune, decay, cutoff, res, ft, drive, pan, choke, midi))| TrackKitEntry {
             name: (*name).to_string(),
             params: TrackDspParams {
                 mode: VoiceMode::Synth,
@@ -225,6 +236,8 @@ pub fn build_factory_analog_kit() -> DrumKit {
                 drive: *drive,
                 pan: *pan,
                 level: 0.84,
+                reverb_send: default_rev[i],
+                delay_send: default_dly[i],
                 mute: false,
                 solo: false,
                 choke_group: *choke,
@@ -240,6 +253,7 @@ pub fn build_factory_analog_kit() -> DrumKit {
         name: "01_Analog_Synth_Kit".to_string(),
         version: 1,
         tracks,
+        fx: MasterFxParams::default(),
     }
 }
 
@@ -279,11 +293,16 @@ pub fn build_factory_electro_kit() -> DrumKit {
 fn build_kit_from_defs(
     kit_name: &str,
     defs: &[(&str, VoiceMode, SynthAlgo, f32, f32, f32, f32, FilterType, f32, f32, f32, u8, u8); TRACK_COUNT],
+    fx: MasterFxParams,
 ) -> DrumKit {
+    let default_rev = [0.0, 0.0, 0.24, 0.34, 0.22, 0.16, 0.18, 0.20, 0.12, 0.22, 0.30, 0.38];
+    let default_dly = [0.0, 0.0, 0.10, 0.22, 0.28, 0.08, 0.10, 0.14, 0.06, 0.12, 0.32, 0.36];
+
     let tracks = defs
         .iter()
+        .enumerate()
         .map(
-            |(name, mode, algo, tune, decay, cutoff, res, ft, drive, pan, level, choke, midi)| {
+            |(i, (name, mode, algo, tune, decay, cutoff, res, ft, drive, pan, level, choke, midi))| {
                 TrackKitEntry {
                     name: (*name).to_string(),
                     params: TrackDspParams {
@@ -299,6 +318,8 @@ fn build_kit_from_defs(
                         drive: *drive,
                         pan: *pan,
                         level: *level,
+                        reverb_send: default_rev[i],
+                        delay_send: default_dly[i],
                         mute: false,
                         solo: false,
                         choke_group: *choke,
@@ -316,6 +337,7 @@ fn build_kit_from_defs(
         name: kit_name.to_string(),
         version: 1,
         tracks,
+        fx,
     }
 }
 
@@ -334,7 +356,36 @@ pub fn build_factory_techno_kit() -> DrumKit {
         ("FM CLANG",    VoiceMode::Synth, SynthAlgo::PercFm,     4.5, 0.54, 0.90, 0.42, FilterType::Lp, 0.56, -0.36, 0.78, 2, 49),
         ("RIDE METAL",  VoiceMode::Synth, SynthAlgo::OpenHat,    7.0, 0.78, 0.44, 0.26, FilterType::Hp, 0.22,  0.38, 0.74, 2, 51),
     ];
-    build_kit_from_defs("03_Deep_Techno_909_Kit", &defs)
+    let fx = MasterFxParams {
+        chorus: ChorusParams::default(),
+        delay: DelayParams {
+            enabled: true,
+            sync: true,
+            division: DelayDivision::DottedEighth,
+            time_ms: 360.0,
+            feedback: 0.44,
+            tone: 0.48,
+            ping_pong: true,
+            mix: 0.28,
+        },
+        reverb: ReverbParams {
+            enabled: true,
+            size: 0.72,
+            damping: 0.56,
+            width: 0.85,
+            mix: 0.30,
+        },
+        compressor: CompressorParams {
+            enabled: true,
+            threshold_db: -14.0,
+            ratio: 4.5,
+            attack_ms: 8.0,
+            release_ms: 110.0,
+            makeup_db: 3.5,
+            mix: 0.85,
+        },
+    };
+    build_kit_from_defs("03_Deep_Techno_909_Kit", &defs, fx)
 }
 
 pub fn build_factory_lofi_kit() -> DrumKit {
@@ -352,7 +403,32 @@ pub fn build_factory_lofi_kit() -> DrumKit {
         ("KALIMBA FM",  VoiceMode::Synth, SynthAlgo::PercFm,     0.0, 0.34, 0.58, 0.28, FilterType::Lp, 0.24,  0.26, 0.78, 2, 49),
         ("TAPE CHIME",  VoiceMode::Synth, SynthAlgo::PercFm,     7.0, 0.58, 0.60, 0.22, FilterType::Lp, 0.20, -0.34, 0.74, 2, 51),
     ];
-    build_kit_from_defs("04_LoFi_Tape_Dust_Kit", &defs)
+    let fx = MasterFxParams {
+        chorus: ChorusParams {
+            enabled: true,
+            rate_hz: 0.42,
+            depth: 0.42,
+            mix: 0.26,
+        },
+        delay: DelayParams::default(),
+        reverb: ReverbParams {
+            enabled: true,
+            size: 0.54,
+            damping: 0.72,
+            width: 0.68,
+            mix: 0.28,
+        },
+        compressor: CompressorParams {
+            enabled: true,
+            threshold_db: -16.0,
+            ratio: 3.5,
+            attack_ms: 14.0,
+            release_ms: 160.0,
+            makeup_db: 3.0,
+            mix: 0.80,
+        },
+    };
+    build_kit_from_defs("04_LoFi_Tape_Dust_Kit", &defs, fx)
 }
 
 pub fn build_factory_idm_glitch_kit() -> DrumKit {
@@ -370,7 +446,33 @@ pub fn build_factory_idm_glitch_kit() -> DrumKit {
         ("GLASS RING",  VoiceMode::Synth, SynthAlgo::PercFm,    13.0, 0.62, 0.96, 0.44, FilterType::Lp, 0.26, -0.60, 0.78, 2, 49),
         ("METAL PING",  VoiceMode::Synth, SynthAlgo::PercFm,    19.0, 0.74, 0.52, 0.48, FilterType::Hp, 0.28,  0.60, 0.74, 2, 51),
     ];
-    build_kit_from_defs("05_IDM_FM_Glitch_Kit", &defs)
+    let fx = MasterFxParams {
+        chorus: ChorusParams {
+            enabled: true,
+            rate_hz: 1.15,
+            depth: 0.55,
+            mix: 0.22,
+        },
+        delay: DelayParams {
+            enabled: true,
+            sync: true,
+            division: DelayDivision::Sixteenth,
+            time_ms: 140.0,
+            feedback: 0.56,
+            tone: 0.78,
+            ping_pong: true,
+            mix: 0.38,
+        },
+        reverb: ReverbParams {
+            enabled: true,
+            size: 0.78,
+            damping: 0.28,
+            width: 1.0,
+            mix: 0.34,
+        },
+        compressor: CompressorParams::default(),
+    };
+    build_kit_from_defs("05_IDM_FM_Glitch_Kit", &defs, fx)
 }
 
 pub fn build_factory_acid_house_kit() -> DrumKit {
@@ -388,7 +490,36 @@ pub fn build_factory_acid_house_kit() -> DrumKit {
         ("COWBELL FM",  VoiceMode::Synth, SynthAlgo::PercFm,     5.0, 0.30, 0.88, 0.30, FilterType::Lp, 0.30,  0.24, 0.80, 2, 49),
         ("CHORD STAB",  VoiceMode::Synth, SynthAlgo::PercFm,    12.0, 0.46, 0.84, 0.34, FilterType::Lp, 0.28, -0.28, 0.78, 2, 51),
     ];
-    build_kit_from_defs("06_Acid_House_Club_Kit", &defs)
+    let fx = MasterFxParams {
+        chorus: ChorusParams::default(),
+        delay: DelayParams {
+            enabled: true,
+            sync: true,
+            division: DelayDivision::Eighth,
+            time_ms: 250.0,
+            feedback: 0.34,
+            tone: 0.72,
+            ping_pong: true,
+            mix: 0.24,
+        },
+        reverb: ReverbParams {
+            enabled: true,
+            size: 0.52,
+            damping: 0.45,
+            width: 0.80,
+            mix: 0.24,
+        },
+        compressor: CompressorParams {
+            enabled: true,
+            threshold_db: -12.0,
+            ratio: 3.0,
+            attack_ms: 12.0,
+            release_ms: 95.0,
+            makeup_db: 2.5,
+            mix: 0.90,
+        },
+    };
+    build_kit_from_defs("06_Acid_House_Club_Kit", &defs, fx)
 }
 
 const FACTORY_KIT_NAMES: [&str; 6] = [

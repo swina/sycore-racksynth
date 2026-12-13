@@ -1,4 +1,5 @@
 mod audio_engine;
+mod fx_engine;
 mod kit_manager;
 mod midi_sync;
 mod voice_engine;
@@ -7,6 +8,7 @@ use audio_engine::{
     AudioCommand, AudioEngine, AudioHardwareInfo, PatternBankSlot, SyncMode, TelemetryFrame,
     PATTERN_SLOTS,
 };
+use fx_engine::MasterFxParams;
 use kit_manager::{
     ensure_factory_kits, list_user_kits as scan_user_kits, load_app_settings,
     load_kit_and_decode_samples, save_app_settings, save_kit_to_disk, AppSettings, CcTargetParam,
@@ -231,6 +233,22 @@ fn transport_set_slave_play_pattern(play_pattern: bool, state: State<'_, AppStat
 fn master_set_volume(volume: f32, state: State<'_, AppState>) {
     if let Ok(mut audio) = state.audio.lock() {
         audio.send(AudioCommand::SetMasterVolume(volume));
+    }
+}
+
+#[tauri::command]
+fn fx_get_master(state: State<'_, AppState>) -> Result<MasterFxParams, String> {
+    let audio = state
+        .audio
+        .lock()
+        .map_err(|_| "Audio lock poisoned".to_string())?;
+    Ok(audio.current_fx_params())
+}
+
+#[tauri::command]
+fn fx_set_master(params: MasterFxParams, state: State<'_, AppState>) {
+    if let Ok(mut audio) = state.audio.lock() {
+        audio.send(AudioCommand::SetMasterFx(params));
     }
 }
 
@@ -544,6 +562,7 @@ fn apply_loaded_kit(
                 params: entry.params,
             });
         }
+        audio.send(AudioCommand::SetMasterFx(kit.fx));
         for (idx, maybe_buf, maybe_summary) in decoded {
             audio.send(AudioCommand::LoadTrackSample {
                 track: idx,
@@ -727,6 +746,8 @@ pub fn run() {
             transport_set_sync_mode,
             transport_set_slave_play_pattern,
             master_set_volume,
+            fx_get_master,
+            fx_set_master,
             pattern_select,
             pattern_get_all,
             pattern_set_length,

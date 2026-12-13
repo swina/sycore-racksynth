@@ -649,17 +649,171 @@
     }
 
     /* ===================================================================
-       ROW 5: BOTTOM SELECTED TRACK EDITING RACK
+       ROW 5: BOTTOM INSPECTOR & MASTER FX BUS RACK
     =================================================================== */
     .rack {
-      display: grid;
-      grid-template-columns: 300px 1fr 240px;
-      gap: 12px;
+      display: flex;
       padding: 8px 14px 10px;
       background: var(--surface);
       border-top: 1px solid var(--border);
       min-height: 0;
       overflow: hidden;
+    }
+
+    .rack-view {
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+    }
+
+    .rack-view.hidden {
+      display: none;
+    }
+
+    .rack-track-grid {
+      display: grid;
+      grid-template-columns: 280px 1fr 236px;
+      gap: 12px;
+      height: 100%;
+    }
+
+    .rack-fx-grid {
+      display: grid;
+      grid-template-columns: 0.9fr 1.1fr 1fr 1.25fr;
+      gap: 10px;
+      height: 100%;
+    }
+
+    .fx-card {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 7px 10px;
+      background: #0b0f17;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      min-width: 0;
+      min-height: 0;
+      transition: border-color 120ms ease;
+    }
+
+    .fx-card.fx-active-chorus { border-color: rgba(6, 182, 212, 0.55); }
+    .fx-card.fx-active-delay  { border-color: rgba(249, 115, 22, 0.55); }
+    .fx-card.fx-active-reverb { border-color: rgba(16, 185, 129, 0.55); }
+    .fx-card.fx-active-comp   { border-color: rgba(245, 158, 11, 0.6); }
+
+    .fx-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .fx-title {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--text);
+    }
+
+    .fx-card.fx-active-chorus .fx-title { color: #67e8f9; }
+    .fx-card.fx-active-delay  .fx-title { color: var(--accent-hot); }
+    .fx-card.fx-active-reverb .fx-title { color: #34d399; }
+    .fx-card.fx-active-comp   .fx-title { color: #fbbf24; }
+
+    .fx-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 10px;
+      align-content: center;
+      flex: 1 1 auto;
+    }
+
+    .fx-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 7px 9px;
+      align-content: center;
+      flex: 1 1 auto;
+    }
+
+    .fx-grid-1 {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 8px;
+      flex: 1 1 auto;
+    }
+
+    .fx-btn-on {
+      min-width: 34px;
+      height: 20px;
+      padding: 0 6px;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      font-weight: 700;
+      border-radius: 2px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--text-dim);
+      cursor: pointer;
+    }
+
+    .fx-btn-on.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #090b10;
+    }
+
+    .fx-btn-on.active-cyan { background: var(--cyan); border-color: var(--cyan); color: #061016; }
+    .fx-btn-on.active-emerald { background: var(--emerald); border-color: var(--emerald); color: #06100c; }
+    .fx-btn-on.active-amber { background: var(--amber); border-color: var(--amber); color: #120d02; }
+
+    .fx-mini-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      margin-left: 5px;
+    }
+
+    .fx-mini-dots i {
+      display: block;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #263248;
+    }
+
+    .fx-mini-dots i.on-cyan    { background: var(--cyan); }
+    .fx-mini-dots i.on-orange  { background: var(--accent); }
+    .fx-mini-dots i.on-emerald { background: var(--emerald); }
+    .fx-mini-dots i.on-amber   { background: var(--amber); }
+
+    .gr-meter-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .gr-meter-bar {
+      flex: 1;
+      height: 5px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .gr-meter-fill {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, var(--amber) 0%, var(--danger) 100%);
+      transition: width 45ms linear;
     }
 
     .rack-col {
@@ -719,8 +873,8 @@
 
     .knob-grid {
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 12px 14px;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 12px 11px;
       align-content: start;
       padding-top: 6px;
       flex: 1 1 auto;
@@ -1017,9 +1171,17 @@
         <button id="clearPatBtn" type="button" class="btn btn-xs">Clear Pat</button>
       </div>
 
-      <button id="ioSummaryBtn" type="button" class="io-summary-btn" title="Open Audio / MIDI Settings">
-        Audio: WebAudio · MIDI In: All
-      </button>
+      <div class="cluster">
+        <div class="seg" role="group" aria-label="Bottom Rack View">
+          <button id="tabTrackBtn" type="button" class="active">TRACK</button>
+          <button id="tabFxBtn" type="button" title="Master DSP FX Bus (Chorus, Delay, Reverb, Compressor)">
+            FX BUS<span class="fx-mini-dots" aria-hidden="true"><i id="dotChorus"></i><i id="dotDelay"></i><i id="dotReverb"></i><i id="dotComp"></i></span>
+          </button>
+        </div>
+        <button id="ioSummaryBtn" type="button" class="io-summary-btn" title="Open Audio / MIDI Settings">
+          Audio: WebAudio · MIDI In: All
+        </button>
+      </div>
     </div>
 
     <!-- ===============================================================
@@ -1028,114 +1190,259 @@
     <main id="seqArea" class="seq-area"></main>
 
     <!-- ===============================================================
-         ROW 5: SELECTED TRACK EDITING RACK
+         ROW 5: SELECTED TRACK INSPECTOR & MASTER FX BUS RACK
     ================================================================ -->
-    <section class="rack" aria-label="Selected Track Inspector">
-      <!-- Left: Waveform / Synth Envelope Canvas -->
-      <div class="rack-col">
-        <div class="rack-head">
-          <span id="rackTrackTitle" class="rack-title">T01 · BD ANALOG</span>
-          <select id="synthAlgoSelect" class="io-select io-select-xs" style="max-width:110px;">
-            <option value="KICK">Synth: Kick</option>
-            <option value="SNARE">Synth: Snare</option>
-            <option value="CLAP">Synth: Clap</option>
-            <option value="CLOSEDHAT">Synth: Cl Hat</option>
-            <option value="OPENHAT">Synth: Op Hat</option>
-            <option value="TOM">Synth: Tom</option>
-            <option value="RIM">Synth: Rim</option>
-            <option value="PERCFM">Synth: Perc FM</option>
-          </select>
-        </div>
-        <div class="wave-box">
-          <canvas id="waveCanvas"></canvas>
-          <span id="waveLabel" class="wave-label">SYNTH MODE · Drop .WAV onto any track</span>
-        </div>
-      </div>
-
-      <!-- Center: Per-Track DSP Parameters -->
-      <div class="rack-col">
-        <div class="rack-head">
-          <span class="field-lbl">TRACK DSP ENGINE</span>
-          <div class="cluster">
-            <button id="filterTypeBtn" type="button" class="btn btn-xs btn-accent active">Filter: LP</button>
-            <button id="rackLoadWavBtn" type="button" class="btn btn-xs">Load WAV</button>
-            <button id="rackTrigBtn" type="button" class="btn btn-xs">Audition</button>
-          </div>
-        </div>
-        <div class="knob-grid">
-          <div class="param-cell">
-            <div class="param-head"><span class="param-name">Tune</span><span id="vTune" class="param-val">0.0 st</span></div>
-            <input id="slTune" type="range" min="-240" max="240" value="0" />
-          </div>
-          <div class="param-cell">
-            <div class="param-head"><span class="param-name">Start / Trim</span><span id="vStart" class="param-val">0%</span></div>
-            <input id="slStart" type="range" min="0" max="90" value="0" />
-          </div>
-          <div class="param-cell">
-            <div class="param-head"><span class="param-name">Attack</span><span id="vAttack" class="param-val">0%</span></div>
-            <input id="slAttack" type="range" min="0" max="100" value="0" />
-          </div>
-          <div class="param-cell">
-            <div class="param-head"><span class="param-name">Decay</span><span id="vDecay" class="param-val">45%</span></div>
-            <input id="slDecay" type="range" min="0" max="100" value="45" />
-          </div>
-          <div class="param-cell">
-            <div class="param-head"><span class="param-name">Cutoff</span><span id="vCutoff" class="param-val">88%</span></div>
-            <input id="slCutoff" type="range" min="0" max="100" value="88" />
-          </div>
-          <div class="param-cell">
-            <div class="param-head"><span class="param-name">Resonance</span><span id="vRes" class="param-val">14%</span></div>
-            <input id="slRes" type="range" min="0" max="100" value="14" />
-          </div>
-          <div class="param-cell">
-            <div class="param-head"><span class="param-name">Drive</span><span id="vDrive" class="param-val">25%</span></div>
-            <input id="slDrive" type="range" min="0" max="100" value="25" />
-          </div>
-          <div class="param-cell">
-            <div class="param-head"><span class="param-name">Pan</span><span id="vPan" class="param-val">C</span></div>
-            <input id="slPan" type="range" min="-100" max="100" value="0" />
-          </div>
-          <div class="param-cell">
-            <div class="param-head"><span class="param-name">Level</span><span id="vLevel" class="param-val">84%</span></div>
-            <input id="slLevel" type="range" min="0" max="120" value="84" />
-          </div>
-          <div class="param-cell">
-            <div class="param-head"><span class="param-name">Choke Group</span><span id="vChoke" class="param-val">Off</span></div>
-            <select id="rackChokeSelect" class="io-select io-select-xs" style="max-width:none;">
-              <option value="0">Off</option>
-              <option value="1">Group 1</option>
-              <option value="2">Group 2</option>
-              <option value="3">Group 3</option>
-              <option value="4">Group 4</option>
+    <section class="rack" aria-label="Track Inspector and Master FX Bus">
+      <!-- VIEW A: SELECTED TRACK INSPECTOR -->
+      <div id="trackRackView" class="rack-view rack-track-grid">
+        <!-- Left: Waveform / Synth Envelope Canvas -->
+        <div class="rack-col">
+          <div class="rack-head">
+            <span id="rackTrackTitle" class="rack-title">T01 · BD ANALOG</span>
+            <select id="synthAlgoSelect" class="io-select io-select-xs" style="max-width:110px;">
+              <option value="KICK">Synth: Kick</option>
+              <option value="SNARE">Synth: Snare</option>
+              <option value="CLAP">Synth: Clap</option>
+              <option value="CLOSEDHAT">Synth: Cl Hat</option>
+              <option value="OPENHAT">Synth: Op Hat</option>
+              <option value="TOM">Synth: Tom</option>
+              <option value="RIM">Synth: Rim</option>
+              <option value="PERCFM">Synth: Perc FM</option>
             </select>
           </div>
+          <div class="wave-box">
+            <canvas id="waveCanvas"></canvas>
+            <span id="waveLabel" class="wave-label">SYNTH MODE · Drop .WAV onto any track</span>
+          </div>
+        </div>
+
+        <!-- Center: Per-Track DSP Parameters & Aux Sends -->
+        <div class="rack-col">
+          <div class="rack-head">
+            <span class="field-lbl">TRACK DSP ENGINE &amp; AUX SENDS</span>
+            <div class="cluster">
+              <button id="filterTypeBtn" type="button" class="btn btn-xs btn-accent active">Filter: LP</button>
+              <button id="rackLoadWavBtn" type="button" class="btn btn-xs">Load WAV</button>
+              <button id="rackTrigBtn" type="button" class="btn btn-xs">Audition</button>
+            </div>
+          </div>
+          <div class="knob-grid">
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Tune</span><span id="vTune" class="param-val">0.0 st</span></div>
+              <input id="slTune" type="range" min="-240" max="240" value="0" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Start / Trim</span><span id="vStart" class="param-val">0%</span></div>
+              <input id="slStart" type="range" min="0" max="90" value="0" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Attack</span><span id="vAttack" class="param-val">0%</span></div>
+              <input id="slAttack" type="range" min="0" max="100" value="0" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Decay</span><span id="vDecay" class="param-val">45%</span></div>
+              <input id="slDecay" type="range" min="0" max="100" value="45" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Cutoff</span><span id="vCutoff" class="param-val">88%</span></div>
+              <input id="slCutoff" type="range" min="0" max="100" value="88" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Resonance</span><span id="vRes" class="param-val">14%</span></div>
+              <input id="slRes" type="range" min="0" max="100" value="14" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Drive</span><span id="vDrive" class="param-val">25%</span></div>
+              <input id="slDrive" type="range" min="0" max="100" value="25" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Pan</span><span id="vPan" class="param-val">C</span></div>
+              <input id="slPan" type="range" min="-100" max="100" value="0" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Level</span><span id="vLevel" class="param-val">84%</span></div>
+              <input id="slLevel" type="range" min="0" max="120" value="84" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Rev Send</span><span id="vRevSend" class="param-val">0%</span></div>
+              <input id="slRevSend" type="range" min="0" max="100" value="0" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Dly Send</span><span id="vDlySend" class="param-val">0%</span></div>
+              <input id="slDlySend" type="range" min="0" max="100" value="0" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Choke</span><span id="vChoke" class="param-val">Off</span></div>
+              <select id="rackChokeSelect" class="io-select io-select-xs" style="max-width:none;">
+                <option value="0">Off</option>
+                <option value="1">Group 1</option>
+                <option value="2">Group 2</option>
+                <option value="3">Group 3</option>
+                <option value="4">Group 4</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Track MIDI Note In/Out & MIDI Learn -->
+        <div class="midi-box">
+          <span class="field-lbl">TRACK MIDI &amp; CC LEARN</span>
+          <div class="midi-row">
+            <span class="param-name">Note In</span>
+            <input id="midiNoteInInput" type="number" class="num-input" style="height:22px;width:54px;" min="0" max="127" value="36" />
+            <span class="param-name">Out</span>
+            <input id="midiNoteOutInput" type="number" class="num-input" style="height:22px;width:54px;" min="0" max="127" value="36" />
+          </div>
+          <div class="midi-row">
+            <select id="learnParamSelect" class="io-select" style="flex:1;max-width:none;">
+              <option value="level">Level</option>
+              <option value="cutoff">Filter Cutoff</option>
+              <option value="decay">Decay</option>
+              <option value="tune">Tune</option>
+              <option value="drive">Drive</option>
+              <option value="pan">Pan</option>
+              <option value="resonance">Resonance</option>
+              <option value="startTrim">Start / Trim</option>
+              <option value="reverbSend">Reverb Send</option>
+              <option value="delaySend">Delay Send</option>
+            </select>
+            <button id="midiLearnBtn" type="button" class="btn btn-xs btn-accent">Learn</button>
+            <button id="clearCcBtn" type="button" class="btn btn-xs">Clear</button>
+          </div>
+          <div id="ccList" class="cc-list">No CC mapped on this track</div>
         </div>
       </div>
 
-      <!-- Right: Track MIDI Note In/Out & MIDI Learn -->
-      <div class="midi-box">
-        <span class="field-lbl">TRACK MIDI &amp; CC LEARN</span>
-        <div class="midi-row">
-          <span class="param-name">Note In</span>
-          <input id="midiNoteInInput" type="number" class="num-input" style="height:22px;width:54px;" min="0" max="127" value="36" />
-          <span class="param-name">Out</span>
-          <input id="midiNoteOutInput" type="number" class="num-input" style="height:22px;width:54px;" min="0" max="127" value="36" />
+      <!-- VIEW B: MASTER DSP FX BUS (CHORUS · DELAY · REVERB · COMPRESSOR) -->
+      <div id="fxRackView" class="rack-view rack-fx-grid hidden">
+        <!-- 1. STEREO CHORUS -->
+        <div id="fxCardChorus" class="fx-card">
+          <div class="fx-head">
+            <span class="fx-title">CHORUS</span>
+            <button id="fxChorusOn" type="button" class="fx-btn-on">OFF</button>
+          </div>
+          <div class="fx-grid-1">
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Rate</span><span id="vChRate" class="param-val">0.65 Hz</span></div>
+              <input id="slChRate" type="range" min="10" max="600" value="65" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Depth</span><span id="vChDepth" class="param-val">45%</span></div>
+              <input id="slChDepth" type="range" min="0" max="100" value="45" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Mix</span><span id="vChMix" class="param-val">30%</span></div>
+              <input id="slChMix" type="range" min="0" max="100" value="30" />
+            </div>
+          </div>
         </div>
-        <div class="midi-row">
-          <select id="learnParamSelect" class="io-select" style="flex:1;max-width:none;">
-            <option value="level">Level</option>
-            <option value="cutoff">Filter Cutoff</option>
-            <option value="decay">Decay</option>
-            <option value="tune">Tune</option>
-            <option value="drive">Drive</option>
-            <option value="pan">Pan</option>
-            <option value="resonance">Resonance</option>
-            <option value="startTrim">Start / Trim</option>
-          </select>
-          <button id="midiLearnBtn" type="button" class="btn btn-xs btn-accent">Learn</button>
-          <button id="clearCcBtn" type="button" class="btn btn-xs">Clear</button>
+
+        <!-- 2. STEREO TEMPO / PING-PONG DELAY -->
+        <div id="fxCardDelay" class="fx-card">
+          <div class="fx-head">
+            <span class="fx-title">DELAY</span>
+            <div class="cluster" style="gap:4px;">
+              <button id="fxDelaySync" type="button" class="fx-btn-on active" title="BPM Tempo Sync">SYNC</button>
+              <button id="fxDelayPingPong" type="button" class="fx-btn-on active" title="Ping-Pong Stereo Bounce">PP</button>
+              <button id="fxDelayOn" type="button" class="fx-btn-on">OFF</button>
+            </div>
+          </div>
+          <div class="fx-grid-2">
+            <div id="dlyDivCell" class="param-cell">
+              <div class="param-head"><span class="param-name">Division</span><span id="vDlyDiv" class="param-val">1/8D</span></div>
+              <select id="fxDelayDiv" class="io-select io-select-xs" style="max-width:none;height:21px;">
+                <option value="SIXTEENTH">1/16</option>
+                <option value="EIGHTH">1/8</option>
+                <option value="DOTTEDEIGHTH" selected>1/8 Dotted</option>
+                <option value="QUARTER">1/4</option>
+                <option value="THREEEIGHTHS">3/8</option>
+                <option value="HALF">1/2</option>
+              </select>
+            </div>
+            <div id="dlyTimeCell" class="param-cell" style="display:none;">
+              <div class="param-head"><span class="param-name">Time</span><span id="vDlyTime" class="param-val">360 ms</span></div>
+              <input id="slDlyTime" type="range" min="40" max="1200" value="360" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Feedback</span><span id="vDlyFb" class="param-val">42%</span></div>
+              <input id="slDlyFb" type="range" min="0" max="88" value="42" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Tone</span><span id="vDlyTone" class="param-val">65%</span></div>
+              <input id="slDlyTone" type="range" min="5" max="100" value="65" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Return</span><span id="vDlyMix" class="param-val">36%</span></div>
+              <input id="slDlyMix" type="range" min="0" max="100" value="36" />
+            </div>
+          </div>
         </div>
-        <div id="ccList" class="cc-list">No CC mapped on this track</div>
+
+        <!-- 3. ALGORITHMIC STEREO REVERB -->
+        <div id="fxCardReverb" class="fx-card">
+          <div class="fx-head">
+            <span class="fx-title">REVERB</span>
+            <button id="fxReverbOn" type="button" class="fx-btn-on">OFF</button>
+          </div>
+          <div class="fx-grid-2">
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Room Size</span><span id="vRevSize" class="param-val">64%</span></div>
+              <input id="slRevSize" type="range" min="0" max="100" value="64" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Damping</span><span id="vRevDamp" class="param-val">42%</span></div>
+              <input id="slRevDamp" type="range" min="0" max="100" value="42" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Width</span><span id="vRevWidth" class="param-val">85%</span></div>
+              <input id="slRevWidth" type="range" min="0" max="100" value="85" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Return</span><span id="vRevMix" class="param-val">34%</span></div>
+              <input id="slRevMix" type="range" min="0" max="100" value="34" />
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. MASTER BUS GLUE COMPRESSOR -->
+        <div id="fxCardComp" class="fx-card">
+          <div class="fx-head">
+            <span class="fx-title">BUS COMPRESSOR</span>
+            <div class="cluster" style="gap:6px;">
+              <span id="compGrVal" class="mono" style="font-size:10px;color:var(--amber);">GR 0.0 dB</span>
+              <button id="fxCompOn" type="button" class="fx-btn-on">OFF</button>
+            </div>
+          </div>
+          <div class="gr-meter-row">
+            <div class="gr-meter-bar"><div id="compGrBar" class="gr-meter-fill"></div></div>
+          </div>
+          <div class="fx-grid-3">
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Thresh</span><span id="vCmpThresh" class="param-val">-14 dB</span></div>
+              <input id="slCmpThresh" type="range" min="-36" max="0" value="-14" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Ratio</span><span id="vCmpRatio" class="param-val">4.0:1</span></div>
+              <input id="slCmpRatio" type="range" min="15" max="120" value="40" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Attack</span><span id="vCmpAtk" class="param-val">10 ms</span></div>
+              <input id="slCmpAtk" type="range" min="1" max="80" value="10" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Release</span><span id="vCmpRel" class="param-val">120 ms</span></div>
+              <input id="slCmpRel" type="range" min="20" max="600" value="120" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Makeup</span><span id="vCmpMake" class="param-val">+3.0 dB</span></div>
+              <input id="slCmpMake" type="range" min="0" max="180" value="30" />
+            </div>
+            <div class="param-cell">
+              <div class="param-head"><span class="param-name">Mix</span><span id="vCmpMix" class="param-val">100%</span></div>
+              <input id="slCmpMix" type="range" min="0" max="100" value="100" />
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   </div>
@@ -1282,6 +1589,21 @@
         return arr;
       }
 
+      function makeDefaultFx() {
+        return {
+          chorus: { enabled: false, rateHz: 0.65, depth: 0.45, mix: 0.30 },
+          delay: { enabled: false, sync: true, division: 'DOTTEDEIGHTH', timeMs: 360, feedback: 0.42, tone: 0.65, pingPong: true, mix: 0.36 },
+          reverb: { enabled: false, size: 0.64, damping: 0.42, width: 0.85, mix: 0.34 },
+          compressor: { enabled: false, thresholdDb: -14.0, ratio: 4.0, attackMs: 10.0, releaseMs: 120.0, makeupDb: 3.0, mix: 1.0 },
+        };
+      }
+
+      function defaultTrackSend(idx) {
+        const rev = [0.0, 0.0, 0.24, 0.30, 0.20, 0.14, 0.14, 0.16, 0.08, 0.14, 0.26, 0.36];
+        const dly = [0.0, 0.0, 0.12, 0.22, 0.28, 0.10, 0.14, 0.18, 0.06, 0.12, 0.34, 0.38];
+        return { reverbSend: rev[idx] || 0, delaySend: dly[idx] || 0 };
+      }
+
       const state = {
         playing: false,
         recording: false,
@@ -1296,7 +1618,11 @@
         queuedPattern: null,
         page: 0,
         selectedTrack: 0,
+        bottomTab: 'track',
         learningMidi: false,
+
+        fx: makeDefaultFx(),
+        compGrDb: 0,
 
         currentKitName: '01_Analog_Synth_Kit',
         kitList: [
@@ -1308,33 +1634,38 @@
           { name: '06_Acid_House_Club_Kit', path: '06_Acid_House_Club_Kit', isFactory: true },
         ],
 
-        tracks: DEFAULT_TRACKS.map(([name, algo, tune, decay, cutoff, resonance, filterType, drive, pan, chokeGroup, midi]) => ({
-          name,
-          samplePath: null,
-          sampleName: null,
-          preview: null,
-          webBuffer: null,
-          ccMappings: [],
-          params: {
-            mode: 'SYNTH',
-            synthAlgo: algo,
-            tune,
-            startTrim: 0,
-            attack: 0,
-            decay,
-            cutoff,
-            resonance,
-            filterType,
-            drive,
-            pan,
-            level: 0.84,
-            mute: false,
-            solo: false,
-            chokeGroup,
-            midiNoteIn: midi,
-            midiNoteOut: midi,
-          },
-        })),
+        tracks: DEFAULT_TRACKS.map(([name, algo, tune, decay, cutoff, resonance, filterType, drive, pan, chokeGroup, midi], idx) => {
+          const sends = defaultTrackSend(idx);
+          return {
+            name,
+            samplePath: null,
+            sampleName: null,
+            preview: null,
+            webBuffer: null,
+            ccMappings: [],
+            params: {
+              mode: 'SYNTH',
+              synthAlgo: algo,
+              tune,
+              startTrim: 0,
+              attack: 0,
+              decay,
+              cutoff,
+              resonance,
+              filterType,
+              drive,
+              pan,
+              level: 0.84,
+              reverbSend: sends.reverbSend,
+              delaySend: sends.delaySend,
+              mute: false,
+              solo: false,
+              chokeGroup,
+              midiNoteIn: midi,
+              midiNoteOut: midi,
+            },
+          };
+        }),
 
         patterns: makeInitialPatterns(),
         masterStep: 0,
@@ -1427,7 +1758,54 @@
         slDrive: $('slDrive'), vDrive: $('vDrive'),
         slPan: $('slPan'), vPan: $('vPan'),
         slLevel: $('slLevel'), vLevel: $('vLevel'),
+        slRevSend: $('slRevSend'), vRevSend: $('vRevSend'),
+        slDlySend: $('slDlySend'), vDlySend: $('vDlySend'),
         rackChokeSelect: $('rackChokeSelect'), vChoke: $('vChoke'),
+
+        tabTrackBtn: $('tabTrackBtn'),
+        tabFxBtn: $('tabFxBtn'),
+        trackRackView: $('trackRackView'),
+        fxRackView: $('fxRackView'),
+        dotChorus: $('dotChorus'),
+        dotDelay: $('dotDelay'),
+        dotReverb: $('dotReverb'),
+        dotComp: $('dotComp'),
+
+        fxCardChorus: $('fxCardChorus'),
+        fxChorusOn: $('fxChorusOn'),
+        slChRate: $('slChRate'), vChRate: $('vChRate'),
+        slChDepth: $('slChDepth'), vChDepth: $('vChDepth'),
+        slChMix: $('slChMix'), vChMix: $('vChMix'),
+
+        fxCardDelay: $('fxCardDelay'),
+        fxDelayOn: $('fxDelayOn'),
+        fxDelaySync: $('fxDelaySync'),
+        fxDelayPingPong: $('fxDelayPingPong'),
+        dlyDivCell: $('dlyDivCell'),
+        dlyTimeCell: $('dlyTimeCell'),
+        fxDelayDiv: $('fxDelayDiv'), vDlyDiv: $('vDlyDiv'),
+        slDlyTime: $('slDlyTime'), vDlyTime: $('vDlyTime'),
+        slDlyFb: $('slDlyFb'), vDlyFb: $('vDlyFb'),
+        slDlyTone: $('slDlyTone'), vDlyTone: $('vDlyTone'),
+        slDlyMix: $('slDlyMix'), vDlyMix: $('vDlyMix'),
+
+        fxCardReverb: $('fxCardReverb'),
+        fxReverbOn: $('fxReverbOn'),
+        slRevSize: $('slRevSize'), vRevSize: $('vRevSize'),
+        slRevDamp: $('slRevDamp'), vRevDamp: $('vRevDamp'),
+        slRevWidth: $('slRevWidth'), vRevWidth: $('vRevWidth'),
+        slRevMix: $('slRevMix'), vRevMix: $('vRevMix'),
+
+        fxCardComp: $('fxCardComp'),
+        fxCompOn: $('fxCompOn'),
+        compGrVal: $('compGrVal'),
+        compGrBar: $('compGrBar'),
+        slCmpThresh: $('slCmpThresh'), vCmpThresh: $('vCmpThresh'),
+        slCmpRatio: $('slCmpRatio'), vCmpRatio: $('vCmpRatio'),
+        slCmpAtk: $('slCmpAtk'), vCmpAtk: $('vCmpAtk'),
+        slCmpRel: $('slCmpRel'), vCmpRel: $('vCmpRel'),
+        slCmpMake: $('slCmpMake'), vCmpMake: $('vCmpMake'),
+        slCmpMix: $('slCmpMix'), vCmpMix: $('vCmpMix'),
 
         midiNoteInInput: $('midiNoteInInput'),
         midiNoteOutInput: $('midiNoteOutInput'),
@@ -1450,15 +1828,81 @@
       }
 
       // =====================================================================
-      // BROWSER WEB AUDIO FALLBACK ENGINE
+      // BROWSER WEB AUDIO FALLBACK ENGINE (WITH CHORUS, DELAY, REVERB, COMP)
       // =====================================================================
       const webAudio = {
         ctx: null,
         noiseBuf: null,
+        dryBus: null,
+        revSendBus: null,
+        dlySendBus: null,
         master: null,
+        fxNodes: null,
         stepAccumSec: 0,
         activeNodes: new Map(), // trackIdx -> array of active gain nodes for choke
       };
+
+      const DELAY_DIV_BEATS = {
+        SIXTEENTH: 0.25,
+        EIGHTH: 0.5,
+        DOTTEDEIGHTH: 0.75,
+        QUARTER: 1.0,
+        THREEEIGHTHS: 1.5,
+        HALF: 2.0,
+      };
+
+      function buildReverbIR(ctx, size, damping) {
+        const len = Math.max(4096, Math.floor(ctx.sampleRate * (0.45 + size * 2.6)));
+        const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+        for (let ch = 0; ch < 2; ch++) {
+          const data = ir.getChannelData(ch);
+          let lp = 0;
+          const alpha = clamp(1.0 - damping * 0.75, 0.15, 0.98);
+          for (let i = 0; i < len; i++) {
+            const env = Math.pow(1 - i / len, 2.2 + (1 - size) * 1.6);
+            const n = (Math.random() * 2 - 1) * env;
+            lp += (n - lp) * alpha;
+            data[i] = lp * 0.5;
+          }
+        }
+        return ir;
+      }
+
+      function syncWebAudioFx() {
+        if (IS_NATIVE || !webAudio.ctx || !webAudio.fxNodes) return;
+        const ctx = webAudio.ctx;
+        const now = ctx.currentTime;
+        const fx = state.fx;
+        const n = webAudio.fxNodes;
+
+        // Chorus
+        n.chLfo.frequency.setTargetAtTime(clamp(fx.chorus.rateHz, 0.08, 6.0), now, 0.02);
+        n.chDepth.gain.setTargetAtTime(fx.chorus.enabled ? (0.001 + fx.chorus.depth * 0.0065) : 0, now, 0.02);
+        n.chWet.gain.setTargetAtTime(fx.chorus.enabled ? fx.chorus.mix : 0, now, 0.02);
+        n.chDry.gain.setTargetAtTime(fx.chorus.enabled ? (1 - fx.chorus.mix * 0.45) : 1.0, now, 0.02);
+
+        // Delay
+        const dlySec = fx.delay.sync
+          ? (60 / clamp(state.bpm, 40, 240)) * (DELAY_DIV_BEATS[fx.delay.division] || 0.75)
+          : clamp(fx.delay.timeMs, 40, 1200) * 0.001;
+        n.dlyNode.delayTime.setTargetAtTime(clamp(dlySec, 0.03, 1.9), now, 0.03);
+        n.dlyFb.gain.setTargetAtTime(fx.delay.enabled ? clamp(fx.delay.feedback, 0, 0.85) : 0, now, 0.02);
+        n.dlyTone.frequency.setTargetAtTime(450 + fx.delay.tone * fx.delay.tone * 11000, now, 0.02);
+        n.dlyWet.gain.setTargetAtTime(fx.delay.enabled ? fx.delay.mix : 0, now, 0.02);
+
+        // Reverb
+        n.revWet.gain.setTargetAtTime(fx.reverb.enabled ? fx.reverb.mix * 0.95 : 0, now, 0.02);
+        n.revDamp.frequency.setTargetAtTime(1200 + (1 - fx.reverb.damping) * 10000, now, 0.03);
+
+        // Bus Compressor
+        n.busComp.threshold.setTargetAtTime(fx.compressor.enabled ? fx.compressor.thresholdDb : 0, now, 0.02);
+        n.busComp.ratio.setTargetAtTime(fx.compressor.enabled ? fx.compressor.ratio : 1.0, now, 0.02);
+        n.busComp.attack.setTargetAtTime(clamp(fx.compressor.attackMs, 0.5, 80) * 0.001, now, 0.02);
+        n.busComp.release.setTargetAtTime(clamp(fx.compressor.releaseMs, 20, 600) * 0.001, now, 0.02);
+        const makeupLin = fx.compressor.enabled ? Math.pow(10, fx.compressor.makeupDb / 20) : 1.0;
+        n.cmpWet.gain.setTargetAtTime(fx.compressor.enabled ? fx.compressor.mix * makeupLin : 0, now, 0.02);
+        n.cmpDry.gain.setTargetAtTime(fx.compressor.enabled ? (1 - fx.compressor.mix) : 1.0, now, 0.02);
+      }
 
       function ensureWebAudio() {
         if (IS_NATIVE) return;
@@ -1469,13 +1913,71 @@
         const Ctx = window.AudioContext || window.webkitAudioContext;
         if (!Ctx) return;
         const ctx = new Ctx();
+
+        const dryBus = ctx.createGain();
+        const revSendBus = ctx.createGain();
+        const dlySendBus = ctx.createGain();
+        const sumBus = ctx.createGain();
+
+        // 1. Chorus on dryBus -> sumBus
+        const chDry = ctx.createGain();
+        const chWet = ctx.createGain();
+        const chDelay = ctx.createDelay(0.06);
+        chDelay.delayTime.setValueAtTime(0.011, ctx.currentTime);
+        const chLfo = ctx.createOscillator();
+        const chDepth = ctx.createGain();
+        chLfo.type = 'sine';
+        chLfo.connect(chDepth);
+        chDepth.connect(chDelay.delayTime);
+        chLfo.start();
+        dryBus.connect(chDry);
+        dryBus.connect(chDelay);
+        chDelay.connect(chWet);
+        chDry.connect(sumBus);
+        chWet.connect(sumBus);
+
+        // 2. Delay Aux -> sumBus
+        const dlyNode = ctx.createDelay(2.0);
+        const dlyFb = ctx.createGain();
+        const dlyTone = ctx.createBiquadFilter();
+        dlyTone.type = 'lowpass';
+        const dlyWet = ctx.createGain();
+        dlySendBus.connect(dlyNode);
+        dlyNode.connect(dlyTone);
+        dlyTone.connect(dlyFb);
+        dlyFb.connect(dlyNode);
+        dlyTone.connect(dlyWet);
+        dlyWet.connect(sumBus);
+
+        // 3. Reverb Aux -> sumBus
+        const revConv = ctx.createConvolver();
+        revConv.buffer = buildReverbIR(ctx, state.fx.reverb.size, state.fx.reverb.damping);
+        const revDamp = ctx.createBiquadFilter();
+        revDamp.type = 'lowpass';
+        const revWet = ctx.createGain();
+        revSendBus.connect(revConv);
+        revConv.connect(revDamp);
+        revDamp.connect(revWet);
+        revWet.connect(sumBus);
+
+        // 4. Master Bus Compressor (parallel dry/wet) -> Master Gain -> Limiter
+        const busComp = ctx.createDynamicsCompressor();
+        busComp.knee.setValueAtTime(6, ctx.currentTime);
+        const cmpWet = ctx.createGain();
+        const cmpDry = ctx.createGain();
         const master = ctx.createGain();
         master.gain.setValueAtTime(state.masterVolume * 0.85, ctx.currentTime);
-        const comp = ctx.createDynamicsCompressor();
-        comp.threshold.setValueAtTime(-4, ctx.currentTime);
-        comp.ratio.setValueAtTime(10, ctx.currentTime);
-        master.connect(comp);
-        comp.connect(ctx.destination);
+        const limiter = ctx.createDynamicsCompressor();
+        limiter.threshold.setValueAtTime(-2, ctx.currentTime);
+        limiter.ratio.setValueAtTime(16, ctx.currentTime);
+
+        sumBus.connect(cmpDry);
+        sumBus.connect(busComp);
+        busComp.connect(cmpWet);
+        cmpDry.connect(master);
+        cmpWet.connect(master);
+        master.connect(limiter);
+        limiter.connect(ctx.destination);
 
         const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 1.2), ctx.sampleRate);
         const ch = buf.getChannelData(0);
@@ -1483,7 +1985,17 @@
 
         webAudio.ctx = ctx;
         webAudio.noiseBuf = buf;
+        webAudio.dryBus = dryBus;
+        webAudio.revSendBus = revSendBus;
+        webAudio.dlySendBus = dlySendBus;
         webAudio.master = master;
+        webAudio.fxNodes = {
+          chDry, chWet, chDelay, chLfo, chDepth,
+          dlyNode, dlyFb, dlyTone, dlyWet,
+          revConv, revDamp, revWet,
+          busComp, cmpWet, cmpDry,
+        };
+        syncWebAudioFx();
       }
 
       function triggerWebTrack(trackIdx, velocity) {
@@ -1526,7 +2038,20 @@
         out.connect(flt);
         flt.connect(chokeGate);
         chokeGate.connect(panner);
-        panner.connect(webAudio.master);
+        panner.connect(webAudio.dryBus);
+
+        if (p.reverbSend > 0.005 && webAudio.revSendBus) {
+          const rs = ctx.createGain();
+          rs.gain.setValueAtTime(clamp(p.reverbSend, 0, 1), now);
+          panner.connect(rs);
+          rs.connect(webAudio.revSendBus);
+        }
+        if (p.delaySend > 0.005 && webAudio.dlySendBus) {
+          const ds = ctx.createGain();
+          ds.gain.setValueAtTime(clamp(p.delaySend, 0, 1), now);
+          panner.connect(ds);
+          ds.connect(webAudio.dlySendBus);
+        }
 
         if (!webAudio.activeNodes.has(trackIdx)) webAudio.activeNodes.set(trackIdx, []);
         webAudio.activeNodes.get(trackIdx).push(chokeGate);
@@ -2028,6 +2553,14 @@
         ui.slLevel.value = String(Math.round(p.level * 100));
         ui.vLevel.textContent = `${Math.round(p.level * 100)}%`;
 
+        const revS = typeof p.reverbSend === 'number' ? p.reverbSend : 0;
+        ui.slRevSend.value = String(Math.round(revS * 100));
+        ui.vRevSend.textContent = `${Math.round(revS * 100)}%`;
+
+        const dlyS = typeof p.delaySend === 'number' ? p.delaySend : 0;
+        ui.slDlySend.value = String(Math.round(dlyS * 100));
+        ui.vDlySend.textContent = `${Math.round(dlyS * 100)}%`;
+
         ui.rackChokeSelect.value = String(p.chokeGroup);
         ui.vChoke.textContent = p.chokeGroup === 0 ? 'Off' : `G${p.chokeGroup}`;
 
@@ -2044,11 +2577,117 @@
         drawWaveCanvas();
       }
 
+      const DELAY_DIV_LABELS = {
+        SIXTEENTH: '1/16',
+        EIGHTH: '1/8',
+        DOTTEDEIGHTH: '1/8D',
+        QUARTER: '1/4',
+        THREEEIGHTHS: '3/8',
+        HALF: '1/2',
+      };
+
+      function setBottomTab(tab) {
+        state.bottomTab = tab === 'fx' ? 'fx' : 'track';
+        ui.tabTrackBtn.classList.toggle('active', state.bottomTab === 'track');
+        ui.tabFxBtn.classList.toggle('active', state.bottomTab === 'fx');
+        ui.trackRackView.classList.toggle('hidden', state.bottomTab !== 'track');
+        ui.fxRackView.classList.toggle('hidden', state.bottomTab !== 'fx');
+        if (state.bottomTab === 'track') {
+          drawWaveCanvas();
+        }
+      }
+
+      function refreshFxUI() {
+        const fx = state.fx;
+
+        // Mini status dots on FX BUS tab
+        ui.dotChorus.className = fx.chorus.enabled ? 'on-cyan' : '';
+        ui.dotDelay.className = fx.delay.enabled ? 'on-orange' : '';
+        ui.dotReverb.className = fx.reverb.enabled ? 'on-emerald' : '';
+        ui.dotComp.className = fx.compressor.enabled ? 'on-amber' : '';
+
+        // Chorus
+        ui.fxCardChorus.classList.toggle('fx-active-chorus', fx.chorus.enabled);
+        ui.fxChorusOn.textContent = fx.chorus.enabled ? 'ON' : 'OFF';
+        ui.fxChorusOn.classList.toggle('active-cyan', fx.chorus.enabled);
+        ui.slChRate.value = String(Math.round(fx.chorus.rateHz * 100));
+        ui.vChRate.textContent = `${fx.chorus.rateHz.toFixed(2)} Hz`;
+        ui.slChDepth.value = String(Math.round(fx.chorus.depth * 100));
+        ui.vChDepth.textContent = `${Math.round(fx.chorus.depth * 100)}%`;
+        ui.slChMix.value = String(Math.round(fx.chorus.mix * 100));
+        ui.vChMix.textContent = `${Math.round(fx.chorus.mix * 100)}%`;
+
+        // Delay
+        ui.fxCardDelay.classList.toggle('fx-active-delay', fx.delay.enabled);
+        ui.fxDelayOn.textContent = fx.delay.enabled ? 'ON' : 'OFF';
+        ui.fxDelayOn.classList.toggle('active', fx.delay.enabled);
+        ui.fxDelaySync.classList.toggle('active', fx.delay.sync);
+        ui.fxDelayPingPong.classList.toggle('active', fx.delay.pingPong);
+        ui.dlyDivCell.style.display = fx.delay.sync ? 'flex' : 'none';
+        ui.dlyTimeCell.style.display = fx.delay.sync ? 'none' : 'flex';
+        ui.fxDelayDiv.value = fx.delay.division;
+        ui.vDlyDiv.textContent = DELAY_DIV_LABELS[fx.delay.division] || '1/8D';
+        ui.slDlyTime.value = String(Math.round(fx.delay.timeMs));
+        ui.vDlyTime.textContent = `${Math.round(fx.delay.timeMs)} ms`;
+        ui.slDlyFb.value = String(Math.round(fx.delay.feedback * 100));
+        ui.vDlyFb.textContent = `${Math.round(fx.delay.feedback * 100)}%`;
+        ui.slDlyTone.value = String(Math.round(fx.delay.tone * 100));
+        ui.vDlyTone.textContent = `${Math.round(fx.delay.tone * 100)}%`;
+        ui.slDlyMix.value = String(Math.round(fx.delay.mix * 100));
+        ui.vDlyMix.textContent = `${Math.round(fx.delay.mix * 100)}%`;
+
+        // Reverb
+        ui.fxCardReverb.classList.toggle('fx-active-reverb', fx.reverb.enabled);
+        ui.fxReverbOn.textContent = fx.reverb.enabled ? 'ON' : 'OFF';
+        ui.fxReverbOn.classList.toggle('active-emerald', fx.reverb.enabled);
+        ui.slRevSize.value = String(Math.round(fx.reverb.size * 100));
+        ui.vRevSize.textContent = `${Math.round(fx.reverb.size * 100)}%`;
+        ui.slRevDamp.value = String(Math.round(fx.reverb.damping * 100));
+        ui.vRevDamp.textContent = `${Math.round(fx.reverb.damping * 100)}%`;
+        ui.slRevWidth.value = String(Math.round(fx.reverb.width * 100));
+        ui.vRevWidth.textContent = `${Math.round(fx.reverb.width * 100)}%`;
+        ui.slRevMix.value = String(Math.round(fx.reverb.mix * 100));
+        ui.vRevMix.textContent = `${Math.round(fx.reverb.mix * 100)}%`;
+
+        // Compressor
+        ui.fxCardComp.classList.toggle('fx-active-comp', fx.compressor.enabled);
+        ui.fxCompOn.textContent = fx.compressor.enabled ? 'ON' : 'OFF';
+        ui.fxCompOn.classList.toggle('active-amber', fx.compressor.enabled);
+        ui.slCmpThresh.value = String(Math.round(fx.compressor.thresholdDb));
+        ui.vCmpThresh.textContent = `${Math.round(fx.compressor.thresholdDb)} dB`;
+        ui.slCmpRatio.value = String(Math.round(fx.compressor.ratio * 10));
+        ui.vCmpRatio.textContent = `${fx.compressor.ratio.toFixed(1)}:1`;
+        ui.slCmpAtk.value = String(Math.round(fx.compressor.attackMs));
+        ui.vCmpAtk.textContent = `${Math.round(fx.compressor.attackMs)} ms`;
+        ui.slCmpRel.value = String(Math.round(fx.compressor.releaseMs));
+        ui.vCmpRel.textContent = `${Math.round(fx.compressor.releaseMs)} ms`;
+        ui.slCmpMake.value = String(Math.round(fx.compressor.makeupDb * 10));
+        ui.vCmpMake.textContent = `+${fx.compressor.makeupDb.toFixed(1)} dB`;
+        ui.slCmpMix.value = String(Math.round(fx.compressor.mix * 100));
+        ui.vCmpMix.textContent = `${Math.round(fx.compressor.mix * 100)}%`;
+      }
+
       // =====================================================================
       // RUST / BACKEND SYNCHRONIZATION HELPERS
       // =====================================================================
       function pushTrackParams(t) {
         void invoke('track_set_params', { track: t, params: state.tracks[t].params });
+      }
+
+      function pushMasterFx() {
+        void invoke('fx_set_master', { params: state.fx });
+        syncWebAudioFx();
+      }
+
+      function mergeFxState(incoming) {
+        const def = makeDefaultFx();
+        if (!incoming) return def;
+        return {
+          chorus: { ...def.chorus, ...(incoming.chorus || {}) },
+          delay: { ...def.delay, ...(incoming.delay || {}) },
+          reverb: { ...def.reverb, ...(incoming.reverb || {}) },
+          compressor: { ...def.compressor, ...(incoming.compressor || {}) },
+        };
       }
 
       function pushStep(slot, track, step, sObj) {
@@ -2080,6 +2719,7 @@
             samplePath: t.samplePath,
             ccMappings: t.ccMappings,
           })),
+          fx: state.fx,
         };
       }
 
@@ -2090,12 +2730,23 @@
         for (let i = 0; i < Math.min(TRACK_COUNT, kit.tracks.length); i++) {
           const src = kit.tracks[i];
           const dst = state.tracks[i];
+          const defSend = defaultTrackSend(i);
           dst.name = src.name;
-          dst.params = { ...dst.params, ...src.params };
+          dst.params = {
+            ...dst.params,
+            reverbSend: defSend.reverbSend,
+            delaySend: defSend.delaySend,
+            ...src.params,
+          };
           dst.samplePath = src.samplePath || null;
           dst.sampleName = null;
           dst.preview = null;
           dst.ccMappings = Array.isArray(src.ccMappings) ? src.ccMappings : [];
+        }
+        if (kit.fx) {
+          state.fx = mergeFxState(kit.fx);
+          refreshFxUI();
+          syncWebAudioFx();
         }
         if (Array.isArray(payload.samples)) {
           for (const s of payload.samples) {
@@ -2195,33 +2846,39 @@
       }
 
       function buildBrowserFactoryKit(name) {
-        const make = (rows) => ({
+        const make = (rows, fxOverride) => ({
           name,
           version: 1,
-          tracks: rows.map(([tName, algo, tune, decay, cutoff, resonance, filterType, drive, pan, chokeGroup, midi]) => ({
-            name: tName,
-            samplePath: null,
-            ccMappings: [],
-            params: {
-              mode: 'SYNTH',
-              synthAlgo: algo,
-              tune,
-              startTrim: 0,
-              attack: 0,
-              decay,
-              cutoff,
-              resonance,
-              filterType,
-              drive,
-              pan,
-              level: 0.84,
-              mute: false,
-              solo: false,
-              chokeGroup,
-              midiNoteIn: midi,
-              midiNoteOut: midi,
-            },
-          })),
+          fx: mergeFxState(fxOverride),
+          tracks: rows.map(([tName, algo, tune, decay, cutoff, resonance, filterType, drive, pan, chokeGroup, midi], idx) => {
+            const sends = defaultTrackSend(idx);
+            return {
+              name: tName,
+              samplePath: null,
+              ccMappings: [],
+              params: {
+                mode: 'SYNTH',
+                synthAlgo: algo,
+                tune,
+                startTrim: 0,
+                attack: 0,
+                decay,
+                cutoff,
+                resonance,
+                filterType,
+                drive,
+                pan,
+                level: 0.84,
+                reverbSend: sends.reverbSend,
+                delaySend: sends.delaySend,
+                mute: false,
+                solo: false,
+                chokeGroup,
+                midiNoteIn: midi,
+                midiNoteOut: midi,
+              },
+            };
+          }),
         });
         if (name === '01_Analog_Synth_Kit') return make(DEFAULT_TRACKS);
         if (name === '02_Hybrid_Electro_Kit') {
@@ -2254,7 +2911,10 @@
             ['909 OP HAT', 'OPENHAT', 1.5, 0.64, 0.30, 0.20, 'HP', 0.28, -0.18, 1, 46],
             ['FM CLANG', 'PERCFM', 4.5, 0.54, 0.90, 0.42, 'LP', 0.56, -0.36, 2, 49],
             ['RIDE METAL', 'OPENHAT', 7.0, 0.78, 0.44, 0.26, 'HP', 0.22, 0.38, 2, 51],
-          ]);
+          ], {
+            reverb: { enabled: true, size: 0.76, damping: 0.35, width: 0.92, mix: 0.38 },
+            compressor: { enabled: true, thresholdDb: -16, ratio: 4.5, attackMs: 8, releaseMs: 90, makeupDb: 3.5, mix: 1.0 },
+          });
         }
         if (name === '04_LoFi_Tape_Dust_Kit') {
           return make([
@@ -2270,7 +2930,10 @@
             ['DUST OH', 'OPENHAT', -4.0, 0.46, 0.64, 0.16, 'LP', 0.24, -0.20, 1, 46],
             ['KALIMBA FM', 'PERCFM', 0.0, 0.34, 0.58, 0.28, 'LP', 0.24, 0.26, 2, 49],
             ['TAPE CHIME', 'PERCFM', 7.0, 0.58, 0.60, 0.22, 'LP', 0.20, -0.34, 2, 51],
-          ]);
+          ], {
+            chorus: { enabled: true, rateHz: 0.45, depth: 0.55, mix: 0.28 },
+            reverb: { enabled: true, size: 0.52, damping: 0.72, width: 0.70, mix: 0.28 },
+          });
         }
         if (name === '05_IDM_FM_Glitch_Kit') {
           return make([
@@ -2286,7 +2949,10 @@
             ['SHIMMER OH', 'OPENHAT', 10.0, 0.44, 0.48, 0.42, 'HP', 0.34, 0.46, 1, 46],
             ['GLASS RING', 'PERCFM', 13.0, 0.62, 0.96, 0.44, 'LP', 0.26, -0.60, 2, 49],
             ['METAL PING', 'PERCFM', 19.0, 0.74, 0.52, 0.48, 'HP', 0.28, 0.60, 2, 51],
-          ]);
+          ], {
+            delay: { enabled: true, sync: true, division: 'DOTTEDEIGHTH', timeMs: 360, feedback: 0.54, tone: 0.75, pingPong: true, mix: 0.44 },
+            reverb: { enabled: true, size: 0.68, damping: 0.30, width: 0.95, mix: 0.30 },
+          });
         }
         if (name === '06_Acid_House_Club_Kit') {
           return make([
@@ -2302,7 +2968,10 @@
             ['OFFBEAT OH', 'OPENHAT', 2.0, 0.52, 0.28, 0.16, 'HP', 0.16, -0.16, 1, 46],
             ['COWBELL FM', 'PERCFM', 5.0, 0.30, 0.88, 0.30, 'LP', 0.30, 0.24, 2, 49],
             ['CHORD STAB', 'PERCFM', 12.0, 0.46, 0.84, 0.34, 'LP', 0.28, -0.28, 2, 51],
-          ]);
+          ], {
+            delay: { enabled: true, sync: true, division: 'EIGHTH', timeMs: 250, feedback: 0.35, tone: 0.65, pingPong: true, mix: 0.28 },
+            compressor: { enabled: true, thresholdDb: -13, ratio: 3.5, attackMs: 12, releaseMs: 110, makeupDb: 2.5, mix: 0.85 },
+          });
         }
         return null;
       }
@@ -2518,6 +3187,7 @@
         state.bpm = clamp(Math.round(v), 40, 240);
         ui.bpmInput.value = String(state.bpm);
         void invoke('transport_set_bpm', { bpm: state.bpm });
+        syncWebAudioFx();
       };
       ui.bpmInput.addEventListener('change', () => setBpm(Number(ui.bpmInput.value) || 120));
       ui.bpmDec.addEventListener('click', () => setBpm(state.bpm - 1));
@@ -2651,6 +3321,82 @@
       bindTrackSlider(ui.slDrive,  (p, v) => { p.drive = v / 100; });
       bindTrackSlider(ui.slPan,    (p, v) => { p.pan = v / 100; });
       bindTrackSlider(ui.slLevel,  (p, v) => { p.level = v / 100; });
+      bindTrackSlider(ui.slRevSend,(p, v) => { p.reverbSend = v / 100; });
+      bindTrackSlider(ui.slDlySend,(p, v) => { p.delaySend = v / 100; });
+
+      // Bottom Rack Tab Switcher (TRACK | FX BUS)
+      ui.tabTrackBtn.addEventListener('click', () => setBottomTab('track'));
+      ui.tabFxBtn.addEventListener('click', () => setBottomTab('fx'));
+
+      // Master FX Bus Controls (Chorus, Delay, Reverb, Compressor)
+      const bindFxSlider = (slider, applyFn) => {
+        slider.addEventListener('input', () => {
+          applyFn(state.fx, Number(slider.value));
+          refreshFxUI();
+          pushMasterFx();
+        });
+      };
+
+      ui.fxChorusOn.addEventListener('click', () => {
+        state.fx.chorus.enabled = !state.fx.chorus.enabled;
+        refreshFxUI();
+        pushMasterFx();
+      });
+      bindFxSlider(ui.slChRate,  (fx, v) => { fx.chorus.rateHz = v / 100; });
+      bindFxSlider(ui.slChDepth, (fx, v) => { fx.chorus.depth = v / 100; });
+      bindFxSlider(ui.slChMix,   (fx, v) => { fx.chorus.mix = v / 100; });
+
+      ui.fxDelayOn.addEventListener('click', () => {
+        state.fx.delay.enabled = !state.fx.delay.enabled;
+        refreshFxUI();
+        pushMasterFx();
+      });
+      ui.fxDelaySync.addEventListener('click', () => {
+        state.fx.delay.sync = !state.fx.delay.sync;
+        refreshFxUI();
+        pushMasterFx();
+      });
+      ui.fxDelayPingPong.addEventListener('click', () => {
+        state.fx.delay.pingPong = !state.fx.delay.pingPong;
+        refreshFxUI();
+        pushMasterFx();
+      });
+      ui.fxDelayDiv.addEventListener('change', () => {
+        state.fx.delay.division = ui.fxDelayDiv.value;
+        refreshFxUI();
+        pushMasterFx();
+      });
+      bindFxSlider(ui.slDlyTime, (fx, v) => { fx.delay.timeMs = v; });
+      bindFxSlider(ui.slDlyFb,   (fx, v) => { fx.delay.feedback = v / 100; });
+      bindFxSlider(ui.slDlyTone, (fx, v) => { fx.delay.tone = v / 100; });
+      bindFxSlider(ui.slDlyMix,  (fx, v) => { fx.delay.mix = v / 100; });
+
+      ui.fxReverbOn.addEventListener('click', () => {
+        state.fx.reverb.enabled = !state.fx.reverb.enabled;
+        refreshFxUI();
+        pushMasterFx();
+      });
+      bindFxSlider(ui.slRevSize, (fx, v) => {
+        fx.reverb.size = v / 100;
+        if (!IS_NATIVE && webAudio.ctx && webAudio.fxNodes) {
+          webAudio.fxNodes.revConv.buffer = buildReverbIR(webAudio.ctx, fx.reverb.size, fx.reverb.damping);
+        }
+      });
+      bindFxSlider(ui.slRevDamp, (fx, v) => { fx.reverb.damping = v / 100; });
+      bindFxSlider(ui.slRevWidth,(fx, v) => { fx.reverb.width = v / 100; });
+      bindFxSlider(ui.slRevMix,  (fx, v) => { fx.reverb.mix = v / 100; });
+
+      ui.fxCompOn.addEventListener('click', () => {
+        state.fx.compressor.enabled = !state.fx.compressor.enabled;
+        refreshFxUI();
+        pushMasterFx();
+      });
+      bindFxSlider(ui.slCmpThresh, (fx, v) => { fx.compressor.thresholdDb = v; });
+      bindFxSlider(ui.slCmpRatio,  (fx, v) => { fx.compressor.ratio = v / 10; });
+      bindFxSlider(ui.slCmpAtk,    (fx, v) => { fx.compressor.attackMs = v; });
+      bindFxSlider(ui.slCmpRel,    (fx, v) => { fx.compressor.releaseMs = v; });
+      bindFxSlider(ui.slCmpMake,   (fx, v) => { fx.compressor.makeupDb = v / 10; });
+      bindFxSlider(ui.slCmpMix,    (fx, v) => { fx.compressor.mix = v / 100; });
 
       ui.rackChokeSelect.addEventListener('change', () => {
         const t = state.selectedTrack;
@@ -2882,6 +3628,7 @@
         state.cpuPercent = frame.cpuPercent || 0;
         state.peakL = frame.peakL || 0;
         state.peakR = frame.peakR || 0;
+        state.compGrDb = frame.compGrDb || 0;
         state.activeVoices = frame.activeVoices || 0;
         if (frame.midiRx) state.midiRxFlash = 1.0;
         if (frame.midiTx) state.midiTxFlash = 1.0;
@@ -2899,6 +3646,12 @@
         const pats = await invoke('pattern_get_all');
         if (Array.isArray(pats) && pats.length === PATTERN_SLOTS) {
           state.patterns = pats;
+        }
+
+        const fxInitial = await invoke('fx_get_master');
+        if (fxInitial) {
+          state.fx = mergeFxState(fxInitial);
+          refreshFxUI();
         }
 
         await refreshKitList();
@@ -3014,10 +3767,15 @@
         }
 
         // Meters & LEDs
+        if (!IS_NATIVE && webAudio.fxNodes && webAudio.fxNodes.busComp) {
+          state.compGrDb = state.fx.compressor.enabled ? Math.max(0, -webAudio.fxNodes.busComp.reduction) : 0;
+        }
         ui.cpuVal.textContent = `${state.cpuPercent.toFixed(1)}%`;
         ui.voiceVal.textContent = String(state.activeVoices);
         ui.peakL.style.width = `${Math.round(clamp(state.peakL, 0, 1) * 100)}%`;
         ui.peakR.style.width = `${Math.round(clamp(state.peakR, 0, 1) * 100)}%`;
+        ui.compGrVal.textContent = `GR -${state.compGrDb.toFixed(1)} dB`;
+        ui.compGrBar.style.width = `${Math.round(clamp(state.compGrDb / 18, 0, 1) * 100)}%`;
         ui.clockLed.className = state.clockLocked ? 'led on-green' : 'led';
 
         state.midiRxFlash *= Math.exp(-10 * dt);
@@ -3047,6 +3805,7 @@
       buildSequencerGrid();
       renderKitDropdown();
       refreshRackUI();
+      refreshFxUI();
       updateIoSummaryLabel();
       window.addEventListener('resize', drawWaveCanvas);
 
