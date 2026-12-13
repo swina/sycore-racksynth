@@ -414,9 +414,12 @@
 
     .seq-head-row, .track-row {
       display: grid;
-      grid-template-columns: 320px repeat(16, minmax(0, 1fr));
+      grid-template-columns: 306px repeat(16, minmax(20px, 40px));
       gap: 4px;
       align-items: center;
+      width: 100%;
+      max-width: 1030px;
+      margin: 0 auto;
     }
 
     .seq-head-row {
@@ -1342,6 +1345,7 @@
           <div class="fx-head">
             <span class="fx-title">DELAY</span>
             <div class="cluster" style="gap:4px;">
+              <button id="fxDelayMode" type="button" class="fx-btn-on" title="BUS = Full Master Mix · AUX = Per-Track Dly Send Only">BUS</button>
               <button id="fxDelaySync" type="button" class="fx-btn-on active" title="BPM Tempo Sync">SYNC</button>
               <button id="fxDelayPingPong" type="button" class="fx-btn-on active" title="Ping-Pong Stereo Bounce">PP</button>
               <button id="fxDelayOn" type="button" class="fx-btn-on">OFF</button>
@@ -1364,16 +1368,16 @@
               <input id="slDlyTime" type="range" min="40" max="1200" value="360" />
             </div>
             <div class="param-cell">
-              <div class="param-head"><span class="param-name">Feedback</span><span id="vDlyFb" class="param-val">42%</span></div>
-              <input id="slDlyFb" type="range" min="0" max="88" value="42" />
+              <div class="param-head"><span class="param-name">Feedback</span><span id="vDlyFb" class="param-val">45%</span></div>
+              <input id="slDlyFb" type="range" min="0" max="88" value="45" />
             </div>
             <div class="param-cell">
-              <div class="param-head"><span class="param-name">Tone</span><span id="vDlyTone" class="param-val">65%</span></div>
-              <input id="slDlyTone" type="range" min="5" max="100" value="65" />
+              <div class="param-head"><span class="param-name">Tone</span><span id="vDlyTone" class="param-val">68%</span></div>
+              <input id="slDlyTone" type="range" min="5" max="100" value="68" />
             </div>
             <div class="param-cell">
-              <div class="param-head"><span class="param-name">Return</span><span id="vDlyMix" class="param-val">36%</span></div>
-              <input id="slDlyMix" type="range" min="0" max="100" value="36" />
+              <div class="param-head"><span class="param-name">Mix</span><span id="vDlyMix" class="param-val">42%</span></div>
+              <input id="slDlyMix" type="range" min="0" max="100" value="42" />
             </div>
           </div>
         </div>
@@ -1382,12 +1386,15 @@
         <div id="fxCardReverb" class="fx-card">
           <div class="fx-head">
             <span class="fx-title">REVERB</span>
-            <button id="fxReverbOn" type="button" class="fx-btn-on">OFF</button>
+            <div class="cluster" style="gap:4px;">
+              <button id="fxReverbMode" type="button" class="fx-btn-on" title="BUS = Full Master Mix · AUX = Per-Track Rev Send Only">BUS</button>
+              <button id="fxReverbOn" type="button" class="fx-btn-on">OFF</button>
+            </div>
           </div>
           <div class="fx-grid-2">
             <div class="param-cell">
-              <div class="param-head"><span class="param-name">Room Size</span><span id="vRevSize" class="param-val">64%</span></div>
-              <input id="slRevSize" type="range" min="0" max="100" value="64" />
+              <div class="param-head"><span class="param-name">Room Size</span><span id="vRevSize" class="param-val">68%</span></div>
+              <input id="slRevSize" type="range" min="0" max="100" value="68" />
             </div>
             <div class="param-cell">
               <div class="param-head"><span class="param-name">Damping</span><span id="vRevDamp" class="param-val">42%</span></div>
@@ -1592,8 +1599,8 @@
       function makeDefaultFx() {
         return {
           chorus: { enabled: false, rateHz: 0.65, depth: 0.45, mix: 0.30 },
-          delay: { enabled: false, sync: true, division: 'DOTTEDEIGHTH', timeMs: 360, feedback: 0.42, tone: 0.65, pingPong: true, mix: 0.36 },
-          reverb: { enabled: false, size: 0.64, damping: 0.42, width: 0.85, mix: 0.34 },
+          delay: { enabled: false, sendOnly: false, sync: true, division: 'DOTTEDEIGHTH', timeMs: 360, feedback: 0.45, tone: 0.68, pingPong: true, mix: 0.42 },
+          reverb: { enabled: false, sendOnly: false, size: 0.68, damping: 0.38, width: 0.88, mix: 0.40 },
           compressor: { enabled: false, thresholdDb: -14.0, ratio: 4.0, attackMs: 10.0, releaseMs: 120.0, makeupDb: 3.0, mix: 1.0 },
         };
       }
@@ -1778,6 +1785,7 @@
         slChMix: $('slChMix'), vChMix: $('vChMix'),
 
         fxCardDelay: $('fxCardDelay'),
+        fxDelayMode: $('fxDelayMode'),
         fxDelayOn: $('fxDelayOn'),
         fxDelaySync: $('fxDelaySync'),
         fxDelayPingPong: $('fxDelayPingPong'),
@@ -1790,6 +1798,7 @@
         slDlyMix: $('slDlyMix'), vDlyMix: $('vDlyMix'),
 
         fxCardReverb: $('fxCardReverb'),
+        fxReverbMode: $('fxReverbMode'),
         fxReverbOn: $('fxReverbOn'),
         slRevSize: $('slRevSize'), vRevSize: $('vRevSize'),
         slRevDamp: $('slRevDamp'), vRevDamp: $('vRevDamp'),
@@ -1881,17 +1890,21 @@
         n.chWet.gain.setTargetAtTime(fx.chorus.enabled ? fx.chorus.mix : 0, now, 0.02);
         n.chDry.gain.setTargetAtTime(fx.chorus.enabled ? (1 - fx.chorus.mix * 0.45) : 1.0, now, 0.02);
 
-        // Delay
+        // Delay (BUS vs AUX input selection)
         const dlySec = fx.delay.sync
           ? (60 / clamp(state.bpm, 40, 240)) * (DELAY_DIV_BEATS[fx.delay.division] || 0.75)
           : clamp(fx.delay.timeMs, 40, 1200) * 0.001;
+        n.dlyBusIn.gain.setTargetAtTime(fx.delay.sendOnly ? 0 : 1.0, now, 0.02);
+        n.dlyAuxIn.gain.setTargetAtTime(fx.delay.sendOnly ? 1.0 : 0, now, 0.02);
         n.dlyNode.delayTime.setTargetAtTime(clamp(dlySec, 0.03, 1.9), now, 0.03);
         n.dlyFb.gain.setTargetAtTime(fx.delay.enabled ? clamp(fx.delay.feedback, 0, 0.85) : 0, now, 0.02);
         n.dlyTone.frequency.setTargetAtTime(450 + fx.delay.tone * fx.delay.tone * 11000, now, 0.02);
-        n.dlyWet.gain.setTargetAtTime(fx.delay.enabled ? fx.delay.mix : 0, now, 0.02);
+        n.dlyWet.gain.setTargetAtTime(fx.delay.enabled ? fx.delay.mix * 1.15 : 0, now, 0.02);
 
-        // Reverb
-        n.revWet.gain.setTargetAtTime(fx.reverb.enabled ? fx.reverb.mix * 0.95 : 0, now, 0.02);
+        // Reverb (BUS vs AUX input selection)
+        n.revBusIn.gain.setTargetAtTime(fx.reverb.sendOnly ? 0 : 1.0, now, 0.02);
+        n.revAuxIn.gain.setTargetAtTime(fx.reverb.sendOnly ? 1.0 : 0, now, 0.02);
+        n.revWet.gain.setTargetAtTime(fx.reverb.enabled ? fx.reverb.mix * 1.1 : 0, now, 0.02);
         n.revDamp.frequency.setTargetAtTime(1200 + (1 - fx.reverb.damping) * 10000, now, 0.03);
 
         // Bus Compressor
@@ -1923,7 +1936,7 @@
         const chDry = ctx.createGain();
         const chWet = ctx.createGain();
         const chDelay = ctx.createDelay(0.06);
-        chDelay.delayTime.setValueAtTime(0.011, ctx.currentTime);
+        chDelay.delayTime.setValueAtTime(0.012, ctx.currentTime);
         const chLfo = ctx.createOscillator();
         const chDepth = ctx.createGain();
         chLfo.type = 'sine';
@@ -1936,26 +1949,36 @@
         chDry.connect(sumBus);
         chWet.connect(sumBus);
 
-        // 2. Delay Aux -> sumBus
+        // 2. Delay (BUS or AUX) -> sumBus
+        const dlyBusIn = ctx.createGain();
+        const dlyAuxIn = ctx.createGain();
         const dlyNode = ctx.createDelay(2.0);
         const dlyFb = ctx.createGain();
         const dlyTone = ctx.createBiquadFilter();
         dlyTone.type = 'lowpass';
         const dlyWet = ctx.createGain();
-        dlySendBus.connect(dlyNode);
+        dryBus.connect(dlyBusIn);
+        dlySendBus.connect(dlyAuxIn);
+        dlyBusIn.connect(dlyNode);
+        dlyAuxIn.connect(dlyNode);
         dlyNode.connect(dlyTone);
         dlyTone.connect(dlyFb);
         dlyFb.connect(dlyNode);
         dlyTone.connect(dlyWet);
         dlyWet.connect(sumBus);
 
-        // 3. Reverb Aux -> sumBus
+        // 3. Reverb (BUS or AUX) -> sumBus
+        const revBusIn = ctx.createGain();
+        const revAuxIn = ctx.createGain();
         const revConv = ctx.createConvolver();
         revConv.buffer = buildReverbIR(ctx, state.fx.reverb.size, state.fx.reverb.damping);
         const revDamp = ctx.createBiquadFilter();
         revDamp.type = 'lowpass';
         const revWet = ctx.createGain();
-        revSendBus.connect(revConv);
+        dryBus.connect(revBusIn);
+        revSendBus.connect(revAuxIn);
+        revBusIn.connect(revConv);
+        revAuxIn.connect(revConv);
         revConv.connect(revDamp);
         revDamp.connect(revWet);
         revWet.connect(sumBus);
@@ -1991,8 +2014,8 @@
         webAudio.master = master;
         webAudio.fxNodes = {
           chDry, chWet, chDelay, chLfo, chDepth,
-          dlyNode, dlyFb, dlyTone, dlyWet,
-          revConv, revDamp, revWet,
+          dlyBusIn, dlyAuxIn, dlyNode, dlyFb, dlyTone, dlyWet,
+          revBusIn, revAuxIn, revConv, revDamp, revWet,
           busComp, cmpWet, cmpDry,
         };
         syncWebAudioFx();
@@ -2619,6 +2642,8 @@
 
         // Delay
         ui.fxCardDelay.classList.toggle('fx-active-delay', fx.delay.enabled);
+        ui.fxDelayMode.textContent = fx.delay.sendOnly ? 'AUX' : 'BUS';
+        ui.fxDelayMode.classList.toggle('active-cyan', fx.delay.sendOnly);
         ui.fxDelayOn.textContent = fx.delay.enabled ? 'ON' : 'OFF';
         ui.fxDelayOn.classList.toggle('active', fx.delay.enabled);
         ui.fxDelaySync.classList.toggle('active', fx.delay.sync);
@@ -2638,6 +2663,8 @@
 
         // Reverb
         ui.fxCardReverb.classList.toggle('fx-active-reverb', fx.reverb.enabled);
+        ui.fxReverbMode.textContent = fx.reverb.sendOnly ? 'AUX' : 'BUS';
+        ui.fxReverbMode.classList.toggle('active-cyan', fx.reverb.sendOnly);
         ui.fxReverbOn.textContent = fx.reverb.enabled ? 'ON' : 'OFF';
         ui.fxReverbOn.classList.toggle('active-emerald', fx.reverb.enabled);
         ui.slRevSize.value = String(Math.round(fx.reverb.size * 100));
@@ -2712,7 +2739,7 @@
       function buildCurrentKitPayload(nameOverride) {
         return {
           name: nameOverride || state.currentKitName,
-          version: 1,
+          version: 2,
           tracks: state.tracks.map((t) => ({
             name: t.name,
             params: t.params,
@@ -3346,6 +3373,12 @@
       bindFxSlider(ui.slChDepth, (fx, v) => { fx.chorus.depth = v / 100; });
       bindFxSlider(ui.slChMix,   (fx, v) => { fx.chorus.mix = v / 100; });
 
+      ui.fxDelayMode.addEventListener('click', () => {
+        state.fx.delay.sendOnly = !state.fx.delay.sendOnly;
+        refreshFxUI();
+        pushMasterFx();
+        setStatus(state.fx.delay.sendOnly ? 'Delay: AUX Mode (per-track Dly Send)' : 'Delay: BUS Mode (full drum mix)');
+      });
       ui.fxDelayOn.addEventListener('click', () => {
         state.fx.delay.enabled = !state.fx.delay.enabled;
         refreshFxUI();
@@ -3371,6 +3404,12 @@
       bindFxSlider(ui.slDlyTone, (fx, v) => { fx.delay.tone = v / 100; });
       bindFxSlider(ui.slDlyMix,  (fx, v) => { fx.delay.mix = v / 100; });
 
+      ui.fxReverbMode.addEventListener('click', () => {
+        state.fx.reverb.sendOnly = !state.fx.reverb.sendOnly;
+        refreshFxUI();
+        pushMasterFx();
+        setStatus(state.fx.reverb.sendOnly ? 'Reverb: AUX Mode (per-track Rev Send)' : 'Reverb: BUS Mode (full drum mix)');
+      });
       ui.fxReverbOn.addEventListener('click', () => {
         state.fx.reverb.enabled = !state.fx.reverb.enabled;
         refreshFxUI();

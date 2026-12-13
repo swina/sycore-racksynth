@@ -56,6 +56,8 @@ impl Default for ChorusParams {
 #[serde(rename_all = "camelCase")]
 pub struct DelayParams {
     pub enabled: bool,
+    #[serde(default)]
+    pub send_only: bool, // false = BUS (full mix), true = AUX (per-track Dly Send)
     pub sync: bool,
     pub division: DelayDivision,
     pub time_ms: f32, // 40.0 .. 1200.0 ms when sync == false
@@ -69,13 +71,14 @@ impl Default for DelayParams {
     fn default() -> Self {
         Self {
             enabled: false,
+            send_only: false,
             sync: true,
             division: DelayDivision::DottedEighth,
             time_ms: 360.0,
-            feedback: 0.42,
-            tone: 0.65,
+            feedback: 0.45,
+            tone: 0.68,
             ping_pong: true,
-            mix: 0.36,
+            mix: 0.42,
         }
     }
 }
@@ -84,6 +87,8 @@ impl Default for DelayParams {
 #[serde(rename_all = "camelCase")]
 pub struct ReverbParams {
     pub enabled: bool,
+    #[serde(default)]
+    pub send_only: bool, // false = BUS (full mix), true = AUX (per-track Rev Send)
     pub size: f32,    // 0.0 .. 1.0
     pub damping: f32, // 0.0 .. 1.0
     pub width: f32,   // 0.0 .. 1.0
@@ -94,10 +99,11 @@ impl Default for ReverbParams {
     fn default() -> Self {
         Self {
             enabled: false,
-            size: 0.64,
-            damping: 0.42,
-            width: 0.85,
-            mix: 0.34,
+            send_only: false,
+            size: 0.68,
+            damping: 0.38,
+            width: 0.88,
+            mix: 0.40,
         }
     }
 }
@@ -199,21 +205,32 @@ impl StereoChorus {
             return (l, r);
         }
 
-        let depth_ms = 1.2 + params.depth.clamp(0.0, 1.0) * 8.5;
-        let base_ms = 9.0;
-        let lfo_l = (self.lfo_phase * TAU).sin();
-        let lfo_r = (self.lfo_phase * TAU + std::f32::consts::FRAC_PI_2).sin();
+        let depth_ms = 1.5 + params.depth.clamp(0.0, 1.0) * 8.5;
+        let base_ms = 12.5;
+        let lfo_l1 = (self.lfo_phase * TAU).sin();
+        let lfo_r1 = (self.lfo_phase * TAU + std::f32::consts::FRAC_PI_2).sin();
+        let lfo_l2 = (self.lfo_phase * TAU + std::f32::consts::PI).sin();
+        let lfo_r2 = (self.lfo_phase * TAU + 1.5 * std::f32::consts::PI).sin();
 
-        let d_l = ((base_ms + lfo_l * depth_ms) * 0.001 * sr).max(2.0);
-        let d_r = ((base_ms + lfo_r * depth_ms) * 0.001 * sr).max(2.0);
+        let d_l1 = ((base_ms + lfo_l1 * depth_ms) * 0.001 * sr).max(4.0);
+        let d_r1 = ((base_ms + lfo_r1 * depth_ms) * 0.001 * sr).max(4.0);
+        let d_l2 = ((base_ms + 3.0 + lfo_l2 * depth_ms * 0.75) * 0.001 * sr).max(4.0);
+        let d_r2 = ((base_ms + 3.0 + lfo_r2 * depth_ms * 0.75) * 0.001 * sr).max(4.0);
 
-        let wet_l = Self::read_interp(&self.buf_l, self.write_idx, d_l);
-        let wet_r = Self::read_interp(&self.buf_r, self.write_idx, d_r);
+        let wet_l = (Self::read_interp(&self.buf_l, self.write_idx, d_l1)
+            + Self::read_interp(&self.buf_r, self.write_idx, d_l2))
+            * 0.58;
+        let wet_r = (Self::read_interp(&self.buf_r, self.write_idx, d_r1)
+            + Self::read_interp(&self.buf_l, self.write_idx, d_r2))
+            * 0.58;
 
         self.write_idx = (self.write_idx + 1) % len;
 
         let mix = params.mix.clamp(0.0, 1.0);
-        (l * (1.0 - mix * 0.5) + wet_l * mix, r * (1.0 - mix * 0.5) + wet_r * mix)
+        (
+            l * (1.0 - mix * 0.5) + wet_l * mix * 1.15,
+            r * (1.0 - mix * 0.5) + wet_r * mix * 1.15,
+        )
     }
 }
 
@@ -304,7 +321,7 @@ impl StereoDelay {
             return (0.0, 0.0);
         }
         let mix = params.mix.clamp(0.0, 1.0);
-        (self.lp_l * mix, self.lp_r * mix)
+        (self.lp_l * mix * 1.15, self.lp_r * mix * 1.15)
     }
 }
 
@@ -409,8 +426,8 @@ impl StereoReverb {
             return (0.0, 0.0);
         }
 
-        let input = (in_l + in_r) * 0.015;
-        let feedback = 0.62 + params.size.clamp(0.0, 1.0) * 0.34;
+        let input = (in_l + in_r) * 0.048;
+        let feedback = 0.72 + params.size.clamp(0.0, 1.0) * 0.255;
         let damp1 = params.damping.clamp(0.0, 1.0) * 0.65;
         let damp2 = 1.0 - damp1;
 
@@ -426,9 +443,13 @@ impl StereoReverb {
         }
 
         let width = params.width.clamp(0.0, 1.0);
-        let wet1 = (width * 0.5 + 0.5) * params.mix.clamp(0.0, 1.0) * 1.9;
-        let wet2 = ((1.0 - width) * 0.5) * params.mix.clamp(0.0, 1.0) * 1.9;
-        (out_l * wet1 + out_r * wet2, out_r * wet1 + out_l * wet2)
+        let mix = params.mix.clamp(0.0, 1.0);
+        let wet1 = (width * 0.5 + 0.5) * mix * 1.65;
+        let wet2 = ((1.0 - width) * 0.5) * mix * 1.65;
+        (
+            (out_l * wet1 + out_r * wet2).tanh(),
+            (out_r * wet1 + out_l * wet2).tanh(),
+        )
     }
 }
 
@@ -544,13 +565,35 @@ impl FxEngine {
         // 1. Master Chorus on dry bus
         let (ch_l, ch_r) = self.chorus.process(dry_l, dry_r, sr, &self.params.chorus);
 
-        // 2. Stereo Delay & Stereo Reverb Aux Returns
-        let (dly_l, dly_r) = self.delay.process(dly_send_l, dly_send_r, sr, bpm, &self.params.delay);
-        let (rev_l, rev_r) = self.reverb.process(rev_send_l, rev_send_r, &self.params.reverb);
+        // 2. Stereo Delay & Stereo Reverb
+        //    - BUS mode (send_only == false): processes full stereo bus immediately
+        //    - AUX mode (send_only == true):  processes only per-track Rev/Dly Send bus
+        let (dly_in_l, dly_in_r) = if self.params.delay.send_only {
+            (dly_send_l, dly_send_r)
+        } else {
+            (ch_l, ch_r)
+        };
+        let (rev_in_l, rev_in_r) = if self.params.reverb.send_only {
+            (rev_send_l, rev_send_r)
+        } else {
+            (ch_l, ch_r)
+        };
+
+        let (dly_l, dly_r) = self.delay.process(dly_in_l, dly_in_r, sr, bpm, &self.params.delay);
+        let (rev_l, rev_r) = self.reverb.process(rev_in_l, rev_in_r, &self.params.reverb);
+
+        // Gently attenuate dry in BUS mode when Delay/Reverb mix is pushed high
+        let mut dry_scale = 1.0_f32;
+        if self.params.reverb.enabled && !self.params.reverb.send_only {
+            dry_scale *= 1.0 - self.params.reverb.mix.clamp(0.0, 1.0) * 0.42;
+        }
+        if self.params.delay.enabled && !self.params.delay.send_only {
+            dry_scale *= 1.0 - self.params.delay.mix.clamp(0.0, 1.0) * 0.25;
+        }
 
         // 3. Sum Dry/Chorus + Delay Return + Reverb Return
-        let sum_l = ch_l + dly_l + rev_l;
-        let sum_r = ch_r + dly_r + rev_r;
+        let sum_l = ch_l * dry_scale + dly_l + rev_l;
+        let sum_r = ch_r * dry_scale + dly_r + rev_r;
 
         // 4. Master Bus Glue Compressor (pre-limiter)
         self.compressor.process(sum_l, sum_r, sr, &self.params.compressor)

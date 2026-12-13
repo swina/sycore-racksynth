@@ -251,7 +251,7 @@ pub fn build_factory_analog_kit() -> DrumKit {
 
     DrumKit {
         name: "01_Analog_Synth_Kit".to_string(),
-        version: 1,
+        version: 2,
         tracks,
         fx: MasterFxParams::default(),
     }
@@ -335,7 +335,7 @@ fn build_kit_from_defs(
 
     DrumKit {
         name: kit_name.to_string(),
-        version: 1,
+        version: 2,
         tracks,
         fx,
     }
@@ -360,20 +360,22 @@ pub fn build_factory_techno_kit() -> DrumKit {
         chorus: ChorusParams::default(),
         delay: DelayParams {
             enabled: true,
+            send_only: true,
             sync: true,
             division: DelayDivision::DottedEighth,
             time_ms: 360.0,
             feedback: 0.44,
             tone: 0.48,
             ping_pong: true,
-            mix: 0.28,
+            mix: 0.36,
         },
         reverb: ReverbParams {
             enabled: true,
-            size: 0.72,
-            damping: 0.56,
-            width: 0.85,
-            mix: 0.30,
+            send_only: true,
+            size: 0.74,
+            damping: 0.50,
+            width: 0.88,
+            mix: 0.38,
         },
         compressor: CompressorParams {
             enabled: true,
@@ -413,10 +415,11 @@ pub fn build_factory_lofi_kit() -> DrumKit {
         delay: DelayParams::default(),
         reverb: ReverbParams {
             enabled: true,
-            size: 0.54,
-            damping: 0.72,
-            width: 0.68,
-            mix: 0.28,
+            send_only: true,
+            size: 0.58,
+            damping: 0.68,
+            width: 0.72,
+            mix: 0.36,
         },
         compressor: CompressorParams {
             enabled: true,
@@ -455,20 +458,22 @@ pub fn build_factory_idm_glitch_kit() -> DrumKit {
         },
         delay: DelayParams {
             enabled: true,
+            send_only: true,
             sync: true,
             division: DelayDivision::Sixteenth,
             time_ms: 140.0,
             feedback: 0.56,
             tone: 0.78,
             ping_pong: true,
-            mix: 0.38,
+            mix: 0.44,
         },
         reverb: ReverbParams {
             enabled: true,
+            send_only: true,
             size: 0.78,
             damping: 0.28,
             width: 1.0,
-            mix: 0.34,
+            mix: 0.38,
         },
         compressor: CompressorParams::default(),
     };
@@ -494,20 +499,22 @@ pub fn build_factory_acid_house_kit() -> DrumKit {
         chorus: ChorusParams::default(),
         delay: DelayParams {
             enabled: true,
+            send_only: true,
             sync: true,
             division: DelayDivision::Eighth,
             time_ms: 250.0,
-            feedback: 0.34,
+            feedback: 0.36,
             tone: 0.72,
             ping_pong: true,
-            mix: 0.24,
+            mix: 0.34,
         },
         reverb: ReverbParams {
             enabled: true,
-            size: 0.52,
+            send_only: true,
+            size: 0.56,
             damping: 0.45,
-            width: 0.80,
-            mix: 0.24,
+            width: 0.82,
+            mix: 0.32,
         },
         compressor: CompressorParams {
             enabled: true,
@@ -547,7 +554,17 @@ pub fn ensure_factory_kits(app_data_dir: &Path) -> Result<PathBuf, String> {
 
     for kit in &factory_kits {
         let path = dir.join(format!("{}.kit.json", kit.name));
-        if !path.exists() {
+        let needs_write = if !path.exists() {
+            true
+        } else if let Ok(raw) = fs::read_to_string(&path) {
+            // Upgrade pre-FX v1 factory kits automatically so sends & FX presets are present
+            serde_json::from_str::<DrumKit>(&raw)
+                .map(|existing| existing.version < 2)
+                .unwrap_or(true)
+        } else {
+            true
+        };
+        if needs_write {
             let json = serde_json::to_string_pretty(kit).map_err(|e| e.to_string())?;
             let _ = fs::write(&path, json);
         }
@@ -596,7 +613,7 @@ pub fn save_kit_to_disk(
 ) -> Result<(String, DrumKit), String> {
     let safe_name = sanitize_filename(&kit.name);
     kit.name = safe_name.clone();
-    kit.version = 1;
+    kit.version = 2;
 
     let target_file = if let Some(custom) = custom_target_file {
         if let Some(parent) = custom.parent() {
