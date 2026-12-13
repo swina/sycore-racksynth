@@ -170,6 +170,8 @@ pub enum AudioCommand {
     SetTrackParams { track: usize, params: TrackDspParams },
     SetMasterFx(MasterFxParams),
     ApplyCcValue { track: usize, param: CcTargetParam, norm: f32 },
+    ApplyMasterCc { cc: u8, norm: f32 },
+    AllSoundOff,
     LoadTrackSample { track: usize, sample: Option<Arc<SampleBuffer>> },
     TriggerTrack { track: usize, velocity: f32, from_midi: bool },
 }
@@ -719,6 +721,21 @@ impl SequencerDsp {
                         CcTargetParam::ReverbSend => p.reverb_send = n,
                         CcTargetParam::DelaySend => p.delay_send = n,
                     }
+                }
+            }
+            AudioCommand::ApplyMasterCc { cc, norm } => {
+                let n = norm.clamp(0.0, 1.0);
+                match cc {
+                    7 => self.master_volume = n,
+                    91 => self.fx.params.reverb.mix = n,
+                    93 => self.fx.params.chorus.mix = n,
+                    94 => self.fx.params.delay.mix = n,
+                    _ => {}
+                }
+            }
+            AudioCommand::AllSoundOff => {
+                for v in &mut self.voices {
+                    v.choke();
                 }
             }
             AudioCommand::LoadTrackSample { track, sample } => {

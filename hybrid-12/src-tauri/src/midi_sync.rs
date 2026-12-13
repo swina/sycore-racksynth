@@ -42,6 +42,13 @@ pub struct MidiNoticeEvent {
     pub label: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MidiProgramChangeEvent {
+    pub pc: u8,
+    pub channel: u8,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum MidiOutEvent {
     NoteTrigger { note: u8, velocity: u8 },
@@ -442,13 +449,43 @@ impl MidiSyncManager {
                                 );
                             }
 
-                            for (t_idx, param) in to_apply {
+                            for (t_idx, param) in &to_apply {
                                 let _ = tx.try_send(AudioCommand::ApplyCcValue {
-                                    track: t_idx,
-                                    param,
+                                    track: *t_idx,
+                                    param: *param,
                                     norm,
                                 });
                             }
+
+                            // Built-in standard Master/FX & System CC# (when not overridden by a learned track CC)
+                            if d1 == 120 || d1 == 123 {
+                                let _ = tx.try_send(AudioCommand::AllSoundOff);
+                                let _ = app.emit(
+                                    "midi-notice",
+                                    MidiNoticeEvent {
+                                        label: if d1 == 120 {
+                                            "MIDI CC#120: All Sound Off".to_string()
+                                        } else {
+                                            "MIDI CC#123: All Notes Off".to_string()
+                                        },
+                                    },
+                                );
+                            } else if to_apply.is_empty() && matches!(d1, 7 | 91 | 93 | 94) {
+                                let _ = tx.try_send(AudioCommand::ApplyMasterCc { cc: d1, norm });
+                            }
+                        }
+                        0xC0 => {
+                            let ch = (first & 0x0F) + 1;
+                            let _ = app.emit(
+                                "midi-program-change",
+                                MidiProgramChangeEvent { pc: d1, channel: ch },
+                            );
+                            let _ = app.emit(
+                                "midi-notice",
+                                MidiNoticeEvent {
+                                    label: format!("Program Change: PC #{} (CH {})", d1, ch),
+                                },
+                            );
                         }
                         _ => {}
                     }

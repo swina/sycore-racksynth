@@ -1019,8 +1019,9 @@
     }
 
     .modal-card-wide {
-      width: 490px;
-      max-width: calc(100vw - 32px);
+      width: 680px;
+      max-width: calc(100vw - 28px);
+      max-height: calc(100vh - 36px);
     }
 
     .modal-head {
@@ -1030,6 +1031,145 @@
       gap: 8px;
       padding-bottom: 8px;
       border-bottom: 1px solid var(--border);
+    }
+
+    .modal-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+
+    .modal-tab-btn {
+      height: 26px;
+      padding: 0 10px;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      background: var(--bg);
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .modal-tab-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #090b10;
+    }
+
+    .modal-pane {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+      min-height: 0;
+      max-height: 62vh;
+    }
+
+    .modal-pane.hidden {
+      display: none;
+    }
+
+    .midi-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .midi-table-wrap {
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+      background: #080b12;
+    }
+
+    .midi-table-scroll {
+      max-height: 280px;
+      overflow-y: auto;
+    }
+
+    .midi-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11px;
+    }
+
+    .midi-table th {
+      position: sticky;
+      top: 0;
+      background: #0d121d;
+      color: var(--text-dim);
+      font-family: var(--font-mono);
+      font-size: 9px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      text-align: left;
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .midi-table td {
+      padding: 5px 8px;
+      border-bottom: 1px solid rgba(34, 44, 64, 0.55);
+      color: var(--text);
+      vertical-align: middle;
+    }
+
+    .midi-table tr.active-row {
+      background: rgba(249, 115, 22, 0.10);
+    }
+
+    .midi-table tr.learning-row {
+      background: rgba(245, 158, 11, 0.16);
+    }
+
+    .pc-learn-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 4px;
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      color: #fde68a;
+      font-size: 11px;
+    }
+
+    .pc-learn-banner.open {
+      display: flex;
+    }
+
+    .cc-badge {
+      display: inline-block;
+      min-width: 44px;
+      text-align: center;
+      padding: 2px 6px;
+      border-radius: 3px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border-strong);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--cyan);
+    }
+
+    .modal-notice {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--emerald);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 460px;
+    }
+
+    .modal-notice.err {
+      color: var(--danger);
     }
 
     .modal-title {
@@ -1495,70 +1635,142 @@
   <input id="browserWavInput" type="file" accept=".wav,audio/wav" style="display:none;" />
   <input id="browserJsonInput" type="file" accept=".json,application/json" style="display:none;" />
 
-  <!-- Audio & MIDI Hardware Settings Modal -->
+  <!-- Audio & MIDI Hardware Settings, Program Change & MIDI Export Modal -->
   <div id="ioModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ioModalTitle">
     <div class="modal-card modal-card-wide">
       <div class="modal-head">
-        <div id="ioModalTitle" class="modal-title">Audio &amp; MIDI Settings</div>
+        <div id="ioModalTitle" class="modal-title">Audio, MIDI &amp; Export Settings</div>
         <button id="ioRescanBtn" type="button" class="btn btn-xs">Rescan Devices</button>
       </div>
 
-      <div class="modal-section">
-        <div class="modal-section-title">Audio Output Engine</div>
-        <div class="modal-grid">
-          <label class="field-lbl" for="driverSelect">Audio Driver</label>
-          <select id="driverSelect" class="io-select modal-select"><option value="">WebAudio</option></select>
-
-          <label class="field-lbl" for="deviceSelect">Output Device</label>
-          <select id="deviceSelect" class="io-select modal-select"><option value="">Default Output</option></select>
-
-          <label class="field-lbl" for="srSelect">Sample Rate</label>
-          <select id="srSelect" class="io-select modal-select">
-            <option value="0" selected>Auto (Device Default)</option>
-            <option value="44100">44.1 kHz</option>
-            <option value="48000">48.0 kHz</option>
-            <option value="88200">88.2 kHz</option>
-            <option value="96000">96.0 kHz</option>
-          </select>
-
-          <label class="field-lbl" for="bufSelect">Buffer Size</label>
-          <select id="bufSelect" class="io-select modal-select">
-            <option value="0" selected>Auto</option>
-            <option value="128">128 samples</option>
-            <option value="256">256 samples</option>
-            <option value="512">512 samples</option>
-            <option value="1024">1024 samples</option>
-          </select>
-        </div>
-        <div id="ioAudioDetail" class="modal-hint">Web Audio Fallback</div>
+      <div class="modal-tabs" role="tablist">
+        <button id="ioTabHardwareBtn" type="button" class="modal-tab-btn active" role="tab">Audio &amp; MIDI</button>
+        <button id="ioTabPcBtn" type="button" class="modal-tab-btn" role="tab">Program Change (Drum Kits)</button>
+        <button id="ioTabCcBtn" type="button" class="modal-tab-btn" role="tab">MIDI CC# &amp; Export</button>
       </div>
 
-      <div class="modal-section">
-        <div class="modal-section-title">MIDI Ports &amp; Clock Sync</div>
-        <div class="modal-grid">
-          <label class="field-lbl" for="midiInSelect">MIDI Input</label>
-          <select id="midiInSelect" class="io-select modal-select"><option value="all">All Inputs</option></select>
+      <!-- TAB 1: AUDIO & MIDI HARDWARE -->
+      <div id="ioPaneHardware" class="modal-pane">
+        <div class="modal-section">
+          <div class="modal-section-title">Audio Output Engine</div>
+          <div class="modal-grid">
+            <label class="field-lbl" for="driverSelect">Audio Driver</label>
+            <select id="driverSelect" class="io-select modal-select"><option value="">WebAudio</option></select>
 
-          <label class="field-lbl" for="midiOutSelect">MIDI Output</label>
-          <select id="midiOutSelect" class="io-select modal-select"><option value="none">None (Disabled)</option></select>
+            <label class="field-lbl" for="deviceSelect">Output Device</label>
+            <select id="deviceSelect" class="io-select modal-select"><option value="">Default Output</option></select>
 
-          <label class="field-lbl" for="modalSyncSelect">Clock Sync</label>
-          <select id="modalSyncSelect" class="io-select modal-select">
-            <option value="INTERNAL">Internal Master (Send 24 PPQN Clock)</option>
-            <option value="EXTERNAL">External MIDI Slave (Follow 0xFA / 0xF8)</option>
-          </select>
+            <label class="field-lbl" for="srSelect">Sample Rate</label>
+            <select id="srSelect" class="io-select modal-select">
+              <option value="0" selected>Auto (Device Default)</option>
+              <option value="44100">44.1 kHz</option>
+              <option value="48000">48.0 kHz</option>
+              <option value="88200">88.2 kHz</option>
+              <option value="96000">96.0 kHz</option>
+            </select>
 
-          <label class="field-lbl" for="modalSlavePlaySelect">Patterns / MIDI</label>
-          <select id="modalSlavePlaySelect" class="io-select modal-select">
-            <option value="PLAY">Play Internal Patterns (Normal)</option>
-            <option value="DISABLE">Disable Patterns (External MIDI Notes Only)</option>
-            <option value="AUTOIMPORT">Auto-Import External MIDI Notes to Pattern</option>
-          </select>
+            <label class="field-lbl" for="bufSelect">Buffer Size</label>
+            <select id="bufSelect" class="io-select modal-select">
+              <option value="0" selected>Auto</option>
+              <option value="128">128 samples</option>
+              <option value="256">256 samples</option>
+              <option value="512">512 samples</option>
+              <option value="1024">1024 samples</option>
+            </select>
+          </div>
+          <div id="ioAudioDetail" class="modal-hint">Web Audio Fallback</div>
+        </div>
+
+        <div class="modal-section">
+          <div class="modal-section-title">MIDI Ports &amp; Clock Sync</div>
+          <div class="modal-grid">
+            <label class="field-lbl" for="midiInSelect">MIDI Input</label>
+            <select id="midiInSelect" class="io-select modal-select"><option value="all">All Inputs</option></select>
+
+            <label class="field-lbl" for="midiOutSelect">MIDI Output</label>
+            <select id="midiOutSelect" class="io-select modal-select"><option value="none">None (Disabled)</option></select>
+
+            <label class="field-lbl" for="modalSyncSelect">Clock Sync</label>
+            <select id="modalSyncSelect" class="io-select modal-select">
+              <option value="INTERNAL">Internal Master (Send 24 PPQN Clock)</option>
+              <option value="EXTERNAL">External MIDI Slave (Follow 0xFA / 0xF8)</option>
+            </select>
+
+            <label class="field-lbl" for="modalSlavePlaySelect">Patterns / MIDI</label>
+            <select id="modalSlavePlaySelect" class="io-select modal-select">
+              <option value="PLAY">Play Internal Patterns (Normal)</option>
+              <option value="DISABLE">Disable Patterns (External MIDI Notes Only)</option>
+              <option value="AUTOIMPORT">Auto-Import External MIDI Notes to Pattern</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: PROGRAM CHANGE -> DRUM KITS -->
+      <div id="ioPanePc" class="modal-pane hidden">
+        <div class="midi-toolbar">
+          <span class="modal-hint">MIDI Program Change (0xC0, 0–127) switches Drum Kits live without stopping playback</span>
+          <div class="cluster" style="gap:5px;">
+            <button id="exportPcCsvBtn" type="button" class="btn btn-xs btn-accent" title="Export Drum Kits Program Change list as CSV (RS-802 compatible)">Export CSV</button>
+            <button id="exportPcJsonBtn" type="button" class="btn btn-xs btn-accent" title="Export Drum Kits Program Change bank as JSON (RS-802 compatible)">Export JSON</button>
+            <button id="autoMapPcBtn" type="button" class="btn btn-xs" title="Assign sequential PC 0..N to all kits">Auto-Map</button>
+            <button id="resetPcMapBtn" type="button" class="btn btn-xs" title="Clear custom PC bindings (revert to default index)">Reset</button>
+          </div>
+        </div>
+
+        <div id="pcLearnBanner" class="pc-learn-banner">
+          <span id="pcLearnText">Send a MIDI Program Change (0–127) from your DAW or controller...</span>
+          <button id="pcLearnCancelBtn" type="button" class="btn btn-xs">Cancel</button>
+        </div>
+
+        <div class="midi-table-wrap">
+          <div class="midi-table-scroll">
+            <table class="midi-table">
+              <thead>
+                <tr>
+                  <th style="width:52px;">Slot</th>
+                  <th>Drum Kit</th>
+                  <th style="width:82px;">Bank</th>
+                  <th style="width:94px;">MIDI PC (0–127)</th>
+                  <th style="width:124px;text-align:right;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="pcKitTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: MIDI CONTROLLERS CC# & IMPLEMENTATION EXPORT -->
+      <div id="ioPaneCc" class="modal-pane hidden">
+        <div class="midi-toolbar">
+          <span class="modal-hint">Active Master/FX CC#, Track Learned CC#, and 12-Track Drum Note Map</span>
+          <div class="cluster" style="gap:5px;">
+            <button id="exportCcJsonBtn" type="button" class="btn btn-xs btn-accent" title="Export active MIDI CC# map as JSON (RS-802 format)">Export CC JSON</button>
+            <button id="exportCcCsvBtn" type="button" class="btn btn-xs" title="Export active MIDI CC# list as CSV">Export CC CSV</button>
+            <button id="copyMidiChartBtn" type="button" class="btn btn-xs" title="Copy plain-text MIDI Implementation Chart (.TXT)">Copy Chart (.TXT)</button>
+          </div>
+        </div>
+
+        <div class="midi-table-wrap">
+          <div class="midi-table-scroll">
+            <table class="midi-table">
+              <thead>
+                <tr>
+                  <th style="width:66px;">CC#</th>
+                  <th style="width:74px;">Group</th>
+                  <th>Controller</th>
+                  <th>Range / Notes</th>
+                </tr>
+              </thead>
+              <tbody id="ccExportTableBody"></tbody>
+            </table>
+          </div>
         </div>
       </div>
 
       <div class="modal-actions">
-        <span class="modal-hint">Saved automatically and restored on restart</span>
+        <span id="ioModalNotice" class="modal-notice">Saved automatically and restored on restart</span>
         <button id="ioCloseBtn" type="button" class="btn btn-accent active">Done</button>
       </div>
     </div>
@@ -1664,7 +1876,10 @@
         page: 0,
         selectedTrack: 0,
         bottomTab: 'track',
+        ioModalTab: 'hardware',
         learningMidi: false,
+        learningPcKitName: null,
+        kitPcMap: {}, // { [pc: number]: kitName }
 
         fx: makeDefaultFx(),
         compGrDb: 0,
@@ -1756,6 +1971,25 @@
         ioModal: $('ioModal'),
         ioRescanBtn: $('ioRescanBtn'),
         ioCloseBtn: $('ioCloseBtn'),
+        ioModalNotice: $('ioModalNotice'),
+        ioTabHardwareBtn: $('ioTabHardwareBtn'),
+        ioTabPcBtn: $('ioTabPcBtn'),
+        ioTabCcBtn: $('ioTabCcBtn'),
+        ioPaneHardware: $('ioPaneHardware'),
+        ioPanePc: $('ioPanePc'),
+        ioPaneCc: $('ioPaneCc'),
+        exportPcCsvBtn: $('exportPcCsvBtn'),
+        exportPcJsonBtn: $('exportPcJsonBtn'),
+        autoMapPcBtn: $('autoMapPcBtn'),
+        resetPcMapBtn: $('resetPcMapBtn'),
+        pcLearnBanner: $('pcLearnBanner'),
+        pcLearnText: $('pcLearnText'),
+        pcLearnCancelBtn: $('pcLearnCancelBtn'),
+        pcKitTableBody: $('pcKitTableBody'),
+        exportCcJsonBtn: $('exportCcJsonBtn'),
+        exportCcCsvBtn: $('exportCcCsvBtn'),
+        copyMidiChartBtn: $('copyMidiChartBtn'),
+        ccExportTableBody: $('ccExportTableBody'),
         ioAudioDetail: $('ioAudioDetail'),
         driverSelect: $('driverSelect'),
         deviceSelect: $('deviceSelect'),
@@ -3556,14 +3790,511 @@
         ui.ioSummaryBtn.textContent = `${audioTxt} · MIDI In: ${midiInTxt}${midiOutTxt}`;
       }
 
+      function setIoModalNotice(text, isErr = false) {
+        ui.ioModalNotice.textContent = text;
+        ui.ioModalNotice.classList.toggle('err', isErr);
+      }
+
+      function setIoModalTab(tab) {
+        state.ioModalTab = tab;
+        ui.ioTabHardwareBtn.classList.toggle('active', tab === 'hardware');
+        ui.ioTabPcBtn.classList.toggle('active', tab === 'pc');
+        ui.ioTabCcBtn.classList.toggle('active', tab === 'cc');
+        ui.ioPaneHardware.classList.toggle('hidden', tab !== 'hardware');
+        ui.ioPanePc.classList.toggle('hidden', tab !== 'pc');
+        ui.ioPaneCc.classList.toggle('hidden', tab !== 'cc');
+        if (tab === 'pc') renderPcKitTable();
+        if (tab === 'cc') renderCcExportTable();
+      }
+
+      ui.ioTabHardwareBtn.addEventListener('click', () => setIoModalTab('hardware'));
+      ui.ioTabPcBtn.addEventListener('click', () => setIoModalTab('pc'));
+      ui.ioTabCcBtn.addEventListener('click', () => setIoModalTab('cc'));
+
+      // =====================================================================
+      // RS-802-COMPATIBLE MIDI EXPORT (PROGRAM CHANGE DRUM KITS & CC# MAP)
+      // =====================================================================
+      const TRACK_CC_PARAM_META = {
+        level:      { label: 'LEVEL',        desc: 'Track output level (0..115%)',    min: 0,    max: 115, unit: '%'  },
+        cutoff:     { label: 'FILTER CUTOFF',desc: 'Track LP/HP filter cutoff',       min: 0,    max: 100, unit: '%'  },
+        decay:      { label: 'DECAY',        desc: 'Envelope decay time',             min: 0,    max: 100, unit: '%'  },
+        tune:       { label: 'TUNE / PITCH', desc: 'Voice pitch (-24..+24 st)',       min: -24,  max: 24,  unit: 'st' },
+        drive:      { label: 'DRIVE',        desc: 'Track saturation / overdrive',    min: 0,    max: 100, unit: '%'  },
+        pan:        { label: 'PAN',          desc: 'Stereo pan (64 = Center)',        min: -100, max: 100, unit: ''   },
+        resonance:  { label: 'RESONANCE',    desc: 'Filter resonance / Q',            min: 0,    max: 100, unit: '%'  },
+        startTrim:  { label: 'START / TRIM', desc: 'Sample start offset (0..90%)',    min: 0,    max: 90,  unit: '%'  },
+        reverbSend: { label: 'REVERB SEND',  desc: 'Track Reverb aux send level',     min: 0,    max: 100, unit: '%'  },
+        delaySend:  { label: 'DELAY SEND',   desc: 'Track Delay aux send level',      min: 0,    max: 100, unit: '%'  },
+      };
+
+      const GLOBAL_MIDI_CONTROLLERS = [
+        { cc: 7,   parameter: 'masterVolume', slot: 'MST', name: 'MASTER VOLUME',   description: 'Master Bus output level (0..100%)',          group: 'Master', type: 'continuous', min: 0, max: 100, unit: '%', learnable: false },
+        { cc: 91,  parameter: 'reverbMix',    slot: 'FX1', name: 'REVERB RETURN',   description: 'Master Algorithmic Reverb wet mix (0..100%)',group: 'FX Bus', type: 'continuous', min: 0, max: 100, unit: '%', learnable: false },
+        { cc: 93,  parameter: 'chorusMix',    slot: 'FX2', name: 'CHORUS MIX',      description: 'Master Stereo Chorus wet mix (0..100%)',     group: 'FX Bus', type: 'continuous', min: 0, max: 100, unit: '%', learnable: false },
+        { cc: 94,  parameter: 'delayMix',     slot: 'FX3', name: 'DELAY MIX',       description: 'Master Tempo/Ping-Pong Delay mix (0..100%)', group: 'FX Bus', type: 'continuous', min: 0, max: 100, unit: '%', learnable: false },
+        { cc: 120, parameter: 'allSoundOff',  slot: 'SYS', name: 'ALL SOUND OFF',   description: 'Immediate audio choke / panic on all tracks',group: 'System', type: 'trigger',    learnable: false },
+        { cc: 123, parameter: 'allNotesOff',  slot: 'SYS', name: 'ALL NOTES OFF',   description: 'Chokes all active percussive voices',        group: 'System', type: 'trigger',    learnable: false },
+      ];
+
+      function escapeCsvField(val) {
+        const str = String(val ?? '');
+        return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+      }
+
+      async function saveTextFileExport({ defaultName, content, mimeType, filterName, extension }) {
+        if (IS_NATIVE) {
+          return invoke('export_text_file', { defaultName, content, filterName, extension });
+        }
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = defaultName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        return defaultName;
+      }
+
+      function getCustomPcForKit(kitName) {
+        for (const [pcStr, name] of Object.entries(state.kitPcMap)) {
+          if (name === kitName) return Number(pcStr);
+        }
+        return null;
+      }
+
+      function resolveKitPc(kitName, fallbackIdx) {
+        const custom = getCustomPcForKit(kitName);
+        if (custom !== null && Number.isFinite(custom)) return clamp(Math.round(custom), 0, 127);
+        return clamp(fallbackIdx, 0, 127);
+      }
+
+      function persistKitPcMap() {
+        if (IS_NATIVE) {
+          const payload = {};
+          for (const [k, v] of Object.entries(state.kitPcMap)) {
+            payload[Number(k)] = v;
+          }
+          void invoke('midi_set_kit_pc_map', { map: payload });
+        } else {
+          try { localStorage.setItem('hybrid12_kit_pc_map', JSON.stringify(state.kitPcMap)); } catch {}
+        }
+      }
+
+      function setKitPcMapping(pcNum, kitName) {
+        const pc = clamp(Math.round(Number(pcNum)), 0, 127);
+        const next = {};
+        for (const [k, v] of Object.entries(state.kitPcMap)) {
+          if (Number(k) !== pc && v !== kitName) next[Number(k)] = v;
+        }
+        next[pc] = kitName;
+        state.kitPcMap = next;
+        persistKitPcMap();
+        renderPcKitTable();
+      }
+
+      function removeKitPcMapping(kitName) {
+        const next = {};
+        for (const [k, v] of Object.entries(state.kitPcMap)) {
+          if (v !== kitName) next[Number(k)] = v;
+        }
+        state.kitPcMap = next;
+        persistKitPcMap();
+        renderPcKitTable();
+      }
+
+      function cancelPcLearn() {
+        state.learningPcKitName = null;
+        ui.pcLearnBanner.classList.remove('open');
+        renderPcKitTable();
+      }
+
+      function handleIncomingProgramChange(pcNum, channel) {
+        const pc = clamp(Math.round(Number(pcNum)), 0, 127);
+        if (state.learningPcKitName) {
+          const targetKit = state.learningPcKitName;
+          state.learningPcKitName = null;
+          ui.pcLearnBanner.classList.remove('open');
+          setKitPcMapping(pc, targetKit);
+          const msg = `PC Learn: PC #${pc} -> "${targetKit}"`;
+          setStatus(msg);
+          setIoModalNotice(msg);
+          return;
+        }
+        let kitName = state.kitPcMap[pc];
+        if (!kitName && state.kitList[pc]) {
+          kitName = state.kitList[pc].name;
+        }
+        if (kitName) {
+          void loadKitByName(kitName);
+          const chTag = channel ? ` (CH ${channel})` : '';
+          setStatus(`Program Change PC #${pc}${chTag} -> Kit "${kitName}"`);
+        } else {
+          setStatus(`Program Change PC #${pc}: no Drum Kit mapped`);
+        }
+      }
+
+      function buildKitPcCatalog() {
+        return state.kitList.map((k, idx) => {
+          const isUser = !k.isFactory;
+          return {
+            name: k.name,
+            category: 'DRUM KIT',
+            type: isUser ? 'User' : 'Factory',
+            bank: isUser ? 'Bank B (User)' : 'Bank A (Factory)',
+            slot: `K${String(idx + 1).padStart(2, '0')}`,
+            pc: resolveKitPc(k.name, idx),
+            isUser,
+            path: k.path || k.name,
+          };
+        });
+      }
+
+      function exportKitPcCsv() {
+        const rows = buildKitPcCatalog();
+        const header = ['Name', 'Category', 'Factory/User', 'Bank', 'PC'].join(',');
+        const body = rows.map((r) =>
+          [escapeCsvField(r.name), escapeCsvField(r.category), escapeCsvField(r.type), escapeCsvField(r.bank), escapeCsvField(r.pc)].join(',')
+        );
+        return [header, ...body].join('\n');
+      }
+
+      function exportKitPcJson() {
+        const rows = buildKitPcCatalog();
+        return JSON.stringify(
+          {
+            format: 'hybrid12-drum-kits',
+            version: 1,
+            device: 'HYBRID-12',
+            exportedAt: new Date().toISOString(),
+            presets: rows.map((r) => ({
+              name: r.name,
+              category: r.category,
+              factoryOrUser: r.type,
+              bank: r.bank,
+              slot: r.slot,
+              pc: r.pc,
+              isUser: r.isUser,
+              path: r.path,
+            })),
+          },
+          null,
+          2
+        );
+      }
+
+      function buildMidiCcControllersList() {
+        const trackEntries = [];
+        for (let t = 0; t < TRACK_COUNT; t++) {
+          const tr = state.tracks[t];
+          const tCode = `T${String(t + 1).padStart(2, '0')}`;
+          for (const m of tr.ccMappings) {
+            const meta = TRACK_CC_PARAM_META[m.param] || { label: String(m.param).toUpperCase(), desc: 'Track parameter', min: 0, max: 100, unit: '%' };
+            trackEntries.push({
+              cc: m.cc,
+              parameter: `t${String(t + 1).padStart(2, '0')}.${m.param}`,
+              slot: tCode,
+              name: `${tCode} ${tr.name} · ${meta.label}`,
+              description: `Track ${t + 1} (${tr.name}) ${meta.desc}`,
+              group: `Track ${String(t + 1).padStart(2, '0')}`,
+              type: 'continuous',
+              min: meta.min,
+              max: meta.max,
+              unit: meta.unit,
+              learnable: true,
+            });
+          }
+        }
+        return [
+          ...GLOBAL_MIDI_CONTROLLERS.slice(0, 4),
+          ...trackEntries,
+          ...GLOBAL_MIDI_CONTROLLERS.slice(4),
+        ];
+      }
+
+      function exportMidiCcJson() {
+        const controllers = buildMidiCcControllersList();
+        const ccMap = { masterVolume: 7, reverbMix: 91, chorusMix: 93, delayMix: 94 };
+        for (const c of controllers) {
+          if (c.learnable && c.cc !== null) ccMap[c.parameter] = c.cc;
+        }
+        return JSON.stringify(
+          {
+            format: 'hybrid12-midi-cc',
+            version: 1,
+            device: 'HYBRID-12',
+            exportedAt: new Date().toISOString(),
+            midiChannel: 'OMNI',
+            kitName: state.currentKitName,
+            ccMap,
+            drumNotes: state.tracks.map((tr, idx) => ({
+              track: idx + 1,
+              name: tr.name,
+              noteIn: tr.params.midiNoteIn,
+              noteOut: tr.params.midiNoteOut,
+              chokeGroup: tr.params.chokeGroup,
+            })),
+            controllers,
+          },
+          null,
+          2
+        );
+      }
+
+      function exportMidiCcCsv() {
+        const controllers = buildMidiCcControllersList();
+        const header = ['CC#', 'Slot', 'Group', 'Name', 'Parameter', 'Type', 'Range', 'Description'].join(',');
+        const body = controllers.map((c) => {
+          const range = c.min !== undefined && c.max !== undefined ? `${c.min}..${c.max}${c.unit || ''}` : 'Trigger';
+          return [
+            escapeCsvField(c.cc ?? ''),
+            escapeCsvField(c.slot),
+            escapeCsvField(c.group),
+            escapeCsvField(c.name),
+            escapeCsvField(c.parameter),
+            escapeCsvField(c.type),
+            escapeCsvField(range),
+            escapeCsvField(c.description),
+          ].join(',');
+        });
+        return [header, ...body].join('\n');
+      }
+
+      function buildMidiChartTxt() {
+        const kits = buildKitPcCatalog();
+        const ccs = buildMidiCcControllersList();
+        const lines = [
+          '========================================================================',
+          'HYBRID-12 — 12-TRACK HYBRID DRUM MACHINE · MIDI IMPLEMENTATION CHART',
+          '========================================================================',
+          `Kit Active   : ${state.currentKitName}`,
+          `Sync Mode    : ${state.syncMode} · Patterns/MIDI: ${state.patternMidiMode}`,
+          `MIDI Receive : OMNI (Note On 0x90, CC 0xB0, Program Change 0xC0, Clock 0xF8/FA/FB/FC)`,
+          '',
+          '--- PROGRAM CHANGE -> DRUM KITS (0xC0, 0..127) -------------------------',
+          ...kits.map((k) => `PC ${String(k.pc).padStart(3, '0')} | ${k.slot} | ${k.type.padEnd(7)} | ${k.name}`),
+          '',
+          '--- CONTROLLERS CC# (0xB0) ---------------------------------------------',
+          ...ccs.map((c) => `CC#${String(c.cc).padStart(3, '0')} | ${c.group.padEnd(8)} | ${c.name} — ${c.description}`),
+          '',
+          '--- 12-TRACK DRUM TRIGGER NOTES ----------------------------------------',
+          ...state.tracks.map((tr, i) => `T${String(i + 1).padStart(2, '0')} | Note In ${String(tr.params.midiNoteIn).padStart(3, ' ')} | Note Out ${String(tr.params.midiNoteOut).padStart(3, ' ')} | ${tr.name}`),
+          '========================================================================',
+        ];
+        return lines.join('\n');
+      }
+
+      function renderPcKitTable() {
+        ui.pcKitTableBody.innerHTML = '';
+        state.kitList.forEach((k, idx) => {
+          const customPc = getCustomPcForKit(k.name);
+          const isLearning = state.learningPcKitName === k.name;
+          const isActive = state.currentKitName === k.name;
+          const tr = document.createElement('tr');
+          if (isLearning) tr.className = 'learning-row';
+          else if (isActive) tr.className = 'active-row';
+
+          const tdSlot = document.createElement('td');
+          tdSlot.className = 'mono';
+          tdSlot.style.color = isActive ? 'var(--accent-hot)' : 'var(--text-muted)';
+          tdSlot.textContent = `K${String(idx + 1).padStart(2, '0')}`;
+
+          const tdName = document.createElement('td');
+          tdName.style.fontWeight = '600';
+          tdName.textContent = k.name;
+
+          const tdBank = document.createElement('td');
+          tdBank.className = 'mono';
+          tdBank.style.fontSize = '10px';
+          tdBank.style.color = 'var(--text-dim)';
+          tdBank.textContent = k.isFactory ? 'FACTORY' : 'USER';
+
+          const tdPc = document.createElement('td');
+          const inp = document.createElement('input');
+          inp.type = 'number';
+          inp.min = '0';
+          inp.max = '127';
+          inp.className = 'num-input';
+          inp.style.height = '22px';
+          inp.style.width = '64px';
+          inp.placeholder = String(idx);
+          inp.value = customPc !== null ? String(customPc) : '';
+          inp.title = `MIDI Program Change 0..127 (default #${idx})`;
+          inp.addEventListener('change', () => {
+            const raw = inp.value.trim();
+            if (raw === '') removeKitPcMapping(k.name);
+            else if (!Number.isNaN(Number(raw))) setKitPcMapping(Number(raw), k.name);
+          });
+          tdPc.appendChild(inp);
+
+          const tdAct = document.createElement('td');
+          tdAct.style.textAlign = 'right';
+          const actWrap = document.createElement('div');
+          actWrap.className = 'cluster';
+          actWrap.style.justifyContent = 'flex-end';
+          actWrap.style.gap = '4px';
+
+          const learnBtn = document.createElement('button');
+          learnBtn.type = 'button';
+          learnBtn.className = `btn btn-xs${isLearning ? ' btn-accent active' : ''}`;
+          learnBtn.textContent = isLearning ? 'Wait...' : 'Learn';
+          learnBtn.addEventListener('click', () => {
+            if (state.learningPcKitName === k.name) {
+              cancelPcLearn();
+            } else {
+              state.learningPcKitName = k.name;
+              ui.pcLearnText.textContent = `PC LEARN ACTIVE: Send MIDI Program Change (0–127) to bind "${k.name}"...`;
+              ui.pcLearnBanner.classList.add('open');
+              renderPcKitTable();
+            }
+          });
+
+          const testBtn = document.createElement('button');
+          testBtn.type = 'button';
+          testBtn.className = 'btn btn-xs';
+          testBtn.textContent = 'Test';
+          testBtn.addEventListener('click', () => {
+            void loadKitByName(k.name);
+            setIoModalNotice(`Loaded kit "${k.name}" (PC #${resolveKitPc(k.name, idx)})`);
+            setTimeout(renderPcKitTable, 60);
+          });
+
+          actWrap.append(learnBtn, testBtn);
+          tdAct.appendChild(actWrap);
+          tr.append(tdSlot, tdName, tdBank, tdPc, tdAct);
+          ui.pcKitTableBody.appendChild(tr);
+        });
+      }
+
+      function renderCcExportTable() {
+        ui.ccExportTableBody.innerHTML = '';
+        const list = buildMidiCcControllersList();
+        for (const c of list) {
+          const tr = document.createElement('tr');
+          const tdCc = document.createElement('td');
+          tdCc.innerHTML = `<span class="cc-badge">CC#${c.cc}</span>`;
+          const tdGrp = document.createElement('td');
+          tdGrp.className = 'mono';
+          tdGrp.style.fontSize = '10px';
+          tdGrp.style.color = 'var(--text-dim)';
+          tdGrp.textContent = c.group;
+          const tdName = document.createElement('td');
+          tdName.style.fontWeight = '600';
+          tdName.textContent = c.name;
+          const tdDesc = document.createElement('td');
+          tdDesc.style.color = 'var(--text-muted)';
+          tdDesc.style.fontSize = '10px';
+          tdDesc.textContent = c.description;
+          tr.append(tdCc, tdGrp, tdName, tdDesc);
+          ui.ccExportTableBody.appendChild(tr);
+        }
+      }
+
+      ui.pcLearnCancelBtn.addEventListener('click', cancelPcLearn);
+      ui.autoMapPcBtn.addEventListener('click', () => {
+        const next = {};
+        state.kitList.slice(0, 128).forEach((k, idx) => { next[idx] = k.name; });
+        state.kitPcMap = next;
+        persistKitPcMap();
+        renderPcKitTable();
+        setIoModalNotice(`Auto-mapped PC 0..${Math.max(0, state.kitList.length - 1)} to all Drum Kits`);
+      });
+      ui.resetPcMapBtn.addEventListener('click', () => {
+        state.kitPcMap = {};
+        persistKitPcMap();
+        renderPcKitTable();
+        setIoModalNotice('Reset Program Change map to default slot order');
+      });
+
+      ui.exportPcCsvBtn.addEventListener('click', async () => {
+        try {
+          const saved = await saveTextFileExport({
+            defaultName: 'hybrid12-drum-kits-pc.csv',
+            content: exportKitPcCsv(),
+            mimeType: 'text/csv;charset=utf-8;',
+            filterName: 'CSV Spreadsheet',
+            extension: 'csv',
+          });
+          if (saved) setIoModalNotice(`Exported Drum Kit PC CSV: ${saved}`);
+        } catch (err) {
+          setIoModalNotice(`CSV export failed: ${err}`, true);
+        }
+      });
+
+      ui.exportPcJsonBtn.addEventListener('click', async () => {
+        try {
+          const saved = await saveTextFileExport({
+            defaultName: 'hybrid12-drum-kits-pc.json',
+            content: exportKitPcJson(),
+            mimeType: 'application/json',
+            filterName: 'JSON Drum Kit PC Bank',
+            extension: 'json',
+          });
+          if (saved) setIoModalNotice(`Exported Drum Kit PC JSON: ${saved}`);
+        } catch (err) {
+          setIoModalNotice(`JSON export failed: ${err}`, true);
+        }
+      });
+
+      ui.exportCcJsonBtn.addEventListener('click', async () => {
+        try {
+          const saved = await saveTextFileExport({
+            defaultName: 'hybrid12-midi-cc.json',
+            content: exportMidiCcJson(),
+            mimeType: 'application/json',
+            filterName: 'JSON MIDI CC Map',
+            extension: 'json',
+          });
+          if (saved) setIoModalNotice(`Exported MIDI CC JSON: ${saved}`);
+        } catch (err) {
+          setIoModalNotice(`MIDI CC export failed: ${err}`, true);
+        }
+      });
+
+      ui.exportCcCsvBtn.addEventListener('click', async () => {
+        try {
+          const saved = await saveTextFileExport({
+            defaultName: 'hybrid12-midi-cc.csv',
+            content: exportMidiCcCsv(),
+            mimeType: 'text/csv;charset=utf-8;',
+            filterName: 'CSV MIDI CC Table',
+            extension: 'csv',
+          });
+          if (saved) setIoModalNotice(`Exported MIDI CC CSV: ${saved}`);
+        } catch (err) {
+          setIoModalNotice(`MIDI CC CSV export failed: ${err}`, true);
+        }
+      });
+
+      ui.copyMidiChartBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(buildMidiChartTxt());
+          setIoModalNotice('Copied MIDI Implementation Chart (.TXT) to clipboard');
+        } catch {
+          const saved = await saveTextFileExport({
+            defaultName: 'hybrid12-midi-chart.txt',
+            content: buildMidiChartTxt(),
+            mimeType: 'text/plain;charset=utf-8;',
+            filterName: 'Text MIDI Chart',
+            extension: 'txt',
+          });
+          if (saved) setIoModalNotice(`Saved MIDI Chart TXT: ${saved}`);
+        }
+      });
+
       function openIoModal() {
         ui.ioModal.classList.add('open');
+        setIoModalNotice('Saved automatically and restored on restart');
+        if (state.ioModalTab === 'pc') renderPcKitTable();
+        if (state.ioModalTab === 'cc') renderCcExportTable();
         if (IS_NATIVE) {
           void refreshHardwareLists();
         }
       }
 
       function closeIoModal() {
+        cancelPcLearn();
         ui.ioModal.classList.remove('open');
       }
 
@@ -3587,6 +4318,9 @@
         if (info) populateAudioControls(info, saved);
         if (midiDevs) populateMidiControls(midiDevs);
         if (saved) {
+          if (saved.kitPcMap && typeof saved.kitPcMap === 'object') {
+            state.kitPcMap = { ...saved.kitPcMap };
+          }
           if (saved.patternMidiMode) {
             applyPatternMidiModeUI(saved.patternMidiMode, false);
           } else if (typeof saved.slavePlayPattern === 'boolean') {
@@ -3594,6 +4328,8 @@
           }
           if (saved.syncMode) applySyncModeUI(saved.syncMode, false);
         }
+        if (state.ioModalTab === 'pc') renderPcKitTable();
+        if (state.ioModalTab === 'cc') renderCcExportTable();
         updateIoSummaryLabel();
       }
 
@@ -3797,6 +4533,10 @@
           void tauriEvent.listen('midi-notice', (ev) => {
             if (ev.payload && ev.payload.label) setStatus(ev.payload.label);
           });
+          void tauriEvent.listen('midi-program-change', (ev) => {
+            if (!ev.payload || typeof ev.payload.pc !== 'number') return;
+            handleIncomingProgramChange(ev.payload.pc, ev.payload.channel);
+          });
           void tauriEvent.listen('midi-learn-bound', (ev) => {
             if (!ev.payload) return;
             state.learningMidi = false;
@@ -3808,6 +4548,7 @@
               list.push({ cc, track, param });
               state.tracks[track].ccMappings = list;
               if (track === state.selectedTrack) refreshRackUI();
+              if (state.ioModalTab === 'cc') renderCcExportTable();
             }
           });
         }
@@ -3951,6 +4692,8 @@
         void initNative();
       } else {
         try {
+          const savedPcMap = localStorage.getItem('hybrid12_kit_pc_map');
+          if (savedPcMap) state.kitPcMap = JSON.parse(savedPcMap) || {};
           const savedMode = localStorage.getItem('hybrid12_pattern_midi_mode');
           if (savedMode) {
             applyPatternMidiModeUI(savedMode, false);

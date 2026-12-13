@@ -16,6 +16,7 @@ use kit_manager::{
     ProjectFile,
 };
 use midi_sync::{MidiDevicesPayload, MidiSyncManager};
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -171,6 +172,47 @@ fn midi_clear_track_cc(track: usize, state: State<'_, AppState>) -> Result<(), S
         .map_err(|_| "MIDI lock poisoned".to_string())?;
     midi.clear_track_cc_mappings(track);
     Ok(())
+}
+
+#[tauri::command]
+fn midi_set_kit_pc_map(
+    map: HashMap<u8, String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    if let Ok(mut s) = state.settings.lock() {
+        s.kit_pc_map = map;
+        save_app_settings(&state.app_data_dir, &s)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn export_text_file(
+    default_name: String,
+    content: String,
+    filter_name: String,
+    extension: String,
+    app: AppHandle,
+) -> Result<Option<String>, String> {
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("Export HYBRID-12 MIDI Data")
+            .set_file_name(&default_name)
+            .add_filter(&filter_name, &[extension.as_str()])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|e| format!("Export dialog failed: {}", e))?;
+
+    let Some(fp) = picked else {
+        return Ok(None);
+    };
+    let dest = fp
+        .into_path()
+        .map_err(|e| format!("Invalid export path: {}", e))?;
+    fs::write(&dest, content.as_bytes()).map_err(|e| format!("Failed to write export: {}", e))?;
+    Ok(Some(dest.to_string_lossy().to_string()))
 }
 
 // ============================================================================
@@ -762,6 +804,8 @@ pub fn run() {
             midi_connect_out,
             midi_arm_learn,
             midi_clear_track_cc,
+            midi_set_kit_pc_map,
+            export_text_file,
             transport_set_playing,
             transport_set_recording,
             transport_set_bpm,

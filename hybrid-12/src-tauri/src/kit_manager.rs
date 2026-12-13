@@ -5,6 +5,7 @@ use crate::voice_engine::{
     decode_wav_file, FilterType, SampleBuffer, SynthAlgo, TrackDspParams, VoiceMode, TRACK_COUNT,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -139,6 +140,8 @@ pub struct AppSettings {
     pub slave_play_pattern: bool,
     #[serde(default)]
     pub pattern_midi_mode: Option<String>,
+    #[serde(default)]
+    pub kit_pc_map: HashMap<u8, String>,
 }
 
 impl AppSettings {
@@ -174,6 +177,7 @@ impl Default for AppSettings {
             sync_mode: default_sync_mode(),
             slave_play_pattern: default_slave_play_pattern(),
             pattern_midi_mode: Some("PLAY".to_string()),
+            kit_pc_map: HashMap::new(),
         }
     }
 }
