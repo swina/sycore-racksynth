@@ -8,9 +8,10 @@ use audio_engine::{
     PATTERN_SLOTS,
 };
 use kit_manager::{
-    ensure_factory_kits, list_user_kits as scan_user_kits, load_kit_and_decode_samples,
-    save_kit_to_disk, CcTargetParam, DrumKit, KitListItem, LoadedKitPayload, LoadedSampleSummary,
-    MidiCcMapping, PatternJson, ProjectFile,
+    ensure_factory_kits, list_user_kits as scan_user_kits, load_app_settings,
+    load_kit_and_decode_samples, save_app_settings, save_kit_to_disk, AppSettings, CcTargetParam,
+    DrumKit, KitListItem, LoadedKitPayload, LoadedSampleSummary, MidiCcMapping, PatternJson,
+    ProjectFile,
 };
 use midi_sync::{MidiDevicesPayload, MidiSyncManager};
 use std::fs;
@@ -25,6 +26,7 @@ use voice_engine::{decode_wav_file, TrackDspParams, TRACK_COUNT};
 struct AppState {
     audio: Mutex<AudioEngine>,
     midi: Mutex<MidiSyncManager>,
+    settings: Mutex<AppSettings>,
     app_data_dir: PathBuf,
 }
 
@@ -54,6 +56,15 @@ fn audio_get_info(state: State<'_, AppState>) -> Result<AudioHardwareInfo, Strin
 }
 
 #[tauri::command]
+fn settings_get(state: State<'_, AppState>) -> Result<AppSettings, String> {
+    let s = state
+        .settings
+        .lock()
+        .map_err(|_| "Settings lock poisoned".to_string())?;
+    Ok(s.clone())
+}
+
+#[tauri::command]
 fn audio_configure(
     driver: Option<String>,
     device_name: Option<String>,
@@ -61,11 +72,25 @@ fn audio_configure(
     sample_rate: Option<u32>,
     state: State<'_, AppState>,
 ) -> Result<AudioHardwareInfo, String> {
-    let mut audio = state
-        .audio
-        .lock()
-        .map_err(|_| "Audio lock poisoned".to_string())?;
-    audio.configure_hardware(driver, device_name, buffer_size, sample_rate)
+    let info = {
+        let mut audio = state
+            .audio
+            .lock()
+            .map_err(|_| "Audio lock poisoned".to_string())?;
+        audio.configure_hardware(driver, device_name, buffer_size, sample_rate)?
+    };
+    if let Ok(mut s) = state.settings.lock() {
+        s.driver = Some(info.driver.clone());
+        s.device_name = Some(info.device_name.clone());
+        s.buffer_size = if info.requested_buffer_size > 0 {
+            Some(info.requested_buffer_size)
+        } else {
+            None
+        };
+        s.sample_rate = sample_rate.filter(|&sr| sr > 0);
+        let _ = save_app_settings(&state.app_data_dir, &s);
+    }
+    Ok(info)
 }
 
 // ============================================================================
@@ -85,11 +110,20 @@ fn midi_connect_in(
     device_id: String,
     state: State<'_, AppState>,
 ) -> Result<MidiDevicesPayload, String> {
-    let mut midi = state
-        .midi
-        .lock()
-        .map_err(|_| "MIDI lock poisoned".to_string())?;
-    midi.connect_in(device_id)
+    let (payload, setting_val) = {
+        let mut midi = state
+            .midi
+            .lock()
+            .map_err(|_| "MIDI lock poisoned".to_string())?;
+        let p = midi.connect_in(device_id)?;
+        let sv = midi.selected_in_setting();
+        (p, sv)
+    };
+    if let Ok(mut s) = state.settings.lock() {
+        s.midi_in = setting_val;
+        let _ = save_app_settings(&state.app_data_dir, &s);
+    }
+    Ok(payload)
 }
 
 #[tauri::command]
@@ -97,11 +131,20 @@ fn midi_connect_out(
     device_id: String,
     state: State<'_, AppState>,
 ) -> Result<MidiDevicesPayload, String> {
-    let mut midi = state
-        .midi
-        .lock()
-        .map_err(|_| "MIDI lock poisoned".to_string())?;
-    midi.connect_out(device_id)
+    let (payload, setting_val) = {
+        let mut midi = state
+            .midi
+            .lock()
+            .map_err(|_| "MIDI lock poisoned".to_string())?;
+        let p = midi.connect_out(device_id)?;
+        let sv = midi.selected_out_setting();
+        (p, sv)
+    };
+    if let Ok(mut s) = state.settings.lock() {
+        s.midi_out = setting_val;
+        let _ = save_app_settings(&state.app_data_dir, &s);
+    }
+    Ok(payload)
 }
 
 #[tauri::command]
@@ -163,6 +206,24 @@ fn transport_set_swing(swing: f32, state: State<'_, AppState>) {
 fn transport_set_sync_mode(mode: SyncMode, state: State<'_, AppState>) {
     if let Ok(mut audio) = state.audio.lock() {
         audio.send(AudioCommand::SetSyncMode(mode));
+    }
+    if let Ok(mut s) = state.settings.lock() {
+        s.sync_mode = match mode {
+            SyncMode::Internal => "INTERNAL".to_string(),
+            SyncMode::External => "EXTERNAL".to_string(),
+        };
+        let _ = save_app_settings(&state.app_data_dir, &s);
+    }
+}
+
+#[tauri::command]
+fn transport_set_slave_play_pattern(play_pattern: bool, state: State<'_, AppState>) {
+    if let Ok(mut audio) = state.audio.lock() {
+        audio.send(AudioCommand::SetSlavePlayPattern(play_pattern));
+    }
+    if let Ok(mut s) = state.settings.lock() {
+        s.slave_play_pattern = play_pattern;
+        let _ = save_app_settings(&state.app_data_dir, &s);
     }
 }
 
@@ -617,6 +678,7 @@ pub fn run() {
                 .app_data_dir()
                 .unwrap_or_else(|_| std::env::temp_dir().join("hybrid-12"));
             let _ = ensure_factory_kits(&app_data_dir);
+            let saved_settings = load_app_settings(&app_data_dir);
 
             let (cmd_tx, cmd_rx) = crossbeam_channel::bounded::<AudioCommand>(2048);
             let rx_led = Arc::new(AtomicBool::new(false));
@@ -627,20 +689,30 @@ pub fn run() {
                 Arc::clone(&rx_led),
                 Arc::clone(&tx_led),
                 app.handle().clone(),
+                &saved_settings.midi_in,
+                &saved_settings.midi_out,
             );
             let midi_out_tx = midi_manager.midi_out_sender();
-            let audio_engine =
-                AudioEngine::new(cmd_tx, cmd_rx, midi_out_tx, rx_led, tx_led);
+            let audio_engine = AudioEngine::new(
+                cmd_tx,
+                cmd_rx,
+                midi_out_tx,
+                rx_led,
+                tx_led,
+                &saved_settings,
+            );
 
             app.manage(AppState {
                 audio: Mutex::new(audio_engine),
                 midi: Mutex::new(midi_manager),
+                settings: Mutex::new(saved_settings),
                 app_data_dir,
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             subscribe_telemetry,
+            settings_get,
             audio_get_info,
             audio_configure,
             midi_list_devices,
@@ -653,6 +725,7 @@ pub fn run() {
             transport_set_bpm,
             transport_set_swing,
             transport_set_sync_mode,
+            transport_set_slave_play_pattern,
             master_set_volume,
             pattern_select,
             pattern_get_all,

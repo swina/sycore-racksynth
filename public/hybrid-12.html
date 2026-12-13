@@ -66,7 +66,7 @@
     =================================================================== */
     .shell {
       display: grid;
-      grid-template-rows: 46px 38px 36px 1fr 194px;
+      grid-template-rows: 46px 36px 34px 1fr 174px;
       width: 100vw;
       height: 100vh;
       background: var(--bg);
@@ -308,9 +308,31 @@
       display: flex;
       align-items: center;
       gap: 6px;
-      padding-left: 10px;
-      border-left: 1px solid var(--border);
       flex-shrink: 0;
+    }
+
+    .io-summary-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 24px;
+      padding: 0 8px;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      background: var(--bg);
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      cursor: pointer;
+      white-space: nowrap;
+      max-width: 420px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .io-summary-btn:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
     }
 
     .check-lbl {
@@ -381,12 +403,12 @@
        ROW 4: 12-TRACK STEP SEQUENCER GRID
     =================================================================== */
     .seq-area {
-      display: flex;
-      flex-direction: column;
+      display: grid;
+      grid-template-rows: 20px repeat(12, minmax(28px, 1fr));
       min-height: 0;
       overflow-y: auto;
       background: var(--bg);
-      padding: 6px 14px;
+      padding: 4px 14px 6px;
       gap: 3px;
     }
 
@@ -398,7 +420,7 @@
     }
 
     .seq-head-row {
-      height: 18px;
+      height: 20px;
       padding-bottom: 2px;
       border-bottom: 1px solid var(--border);
     }
@@ -416,7 +438,8 @@
     }
 
     .track-row {
-      height: 36px;
+      height: 100%;
+      min-height: 28px;
       padding: 2px 4px;
       border-radius: 3px;
       border: 1px solid transparent;
@@ -575,7 +598,9 @@
 
     .step-cell {
       position: relative;
-      height: 28px;
+      height: calc(100% - 4px);
+      min-height: 22px;
+      max-height: 44px;
       border: 1px solid #1e2636;
       border-radius: 3px;
       background: #0c1018;
@@ -628,19 +653,21 @@
     =================================================================== */
     .rack {
       display: grid;
-      grid-template-columns: 310px 1fr 240px;
+      grid-template-columns: 300px 1fr 240px;
       gap: 12px;
-      padding: 10px 14px;
+      padding: 8px 14px 10px;
       background: var(--surface);
       border-top: 1px solid var(--border);
       min-height: 0;
+      overflow: hidden;
     }
 
     .rack-col {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 6px;
       min-width: 0;
+      min-height: 0;
     }
 
     .rack-head {
@@ -648,6 +675,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
+      flex-shrink: 0;
     }
 
     .rack-title {
@@ -667,7 +695,7 @@
       border: 1px solid var(--border);
       border-radius: 3px;
       overflow: hidden;
-      min-height: 92px;
+      min-height: 84px;
     }
 
     .wave-box canvas {
@@ -692,15 +720,16 @@
     .knob-grid {
       display: grid;
       grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 10px 12px;
-      align-content: center;
+      gap: 12px 14px;
+      align-content: start;
+      padding-top: 6px;
       flex: 1 1 auto;
     }
 
     .param-cell {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 5px;
       min-width: 0;
     }
 
@@ -791,7 +820,7 @@
     }
 
     .modal-card {
-      width: 360px;
+      width: 380px;
       background: var(--surface);
       border: 1px solid var(--border-strong);
       border-radius: 5px;
@@ -801,10 +830,64 @@
       gap: 12px;
     }
 
+    .modal-card-wide {
+      width: 490px;
+      max-width: calc(100vw - 32px);
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
     .modal-title {
       font-size: 13px;
       font-weight: 700;
       color: #f8fafc;
+      letter-spacing: 0.04em;
+    }
+
+    .modal-section {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 12px;
+      background: #0b0f17;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+    }
+
+    .modal-section-title {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--accent-hot);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .modal-grid {
+      display: grid;
+      grid-template-columns: 112px 1fr;
+      gap: 8px 10px;
+      align-items: center;
+    }
+
+    .modal-select {
+      width: 100%;
+      max-width: none;
+      height: 28px;
+      padding: 0 8px;
+    }
+
+    .modal-hint {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-dim);
     }
 
     .modal-input {
@@ -821,8 +904,10 @@
 
     .modal-actions {
       display: flex;
-      justify-content: flex-end;
+      align-items: center;
+      justify-content: space-between;
       gap: 8px;
+      margin-top: 2px;
     }
   </style>
 </head>
@@ -857,14 +942,20 @@
       </div>
 
       <div class="cluster">
+        <button id="openIoModalBtn" type="button" class="btn" title="Configure Audio & MIDI Hardware">
+          <span id="rxLed" class="led" title="MIDI RX"></span>
+          <span id="txLed" class="led" title="MIDI TX"></span>
+          Audio / MIDI
+        </button>
         <div class="seg" role="group" aria-label="MIDI Clock Sync Mode">
           <button id="syncMasterBtn" type="button" class="active">INT MASTER</button>
           <button id="syncSlaveBtn" type="button">MIDI SLAVE</button>
         </div>
+        <button id="slavePlayBtn" type="button" class="btn btn-xs btn-accent active" style="display:none;" title="Slave Play Behavior: Play Pattern vs Do Not Play Pattern (Receive MIDI Notes Only)">Play Pattern</button>
         <span class="led-inline" title="External MIDI Clock Lock">
           <span id="clockLed" class="led"></span>LOCK
         </span>
-        <span class="mono" style="font-size:11px;color:var(--text-muted);margin-left:4px;">
+        <span class="mono" style="font-size:11px;color:var(--text-muted);margin-left:2px;">
           CPU <strong id="cpuVal" style="color:var(--text);">0.0%</strong> · V:<strong id="voiceVal" style="color:var(--text);">0</strong>
         </span>
         <div class="peak-pair" title="Stereo Master Peak">
@@ -875,36 +966,13 @@
     </header>
 
     <!-- ===============================================================
-         ROW 2: HARDWARE AUDIO / MIDI & USER DRUM KIT BAR
+         ROW 2: DRUM KIT LIBRARY, PROJECT & LIVE STATUS BAR
     ================================================================ -->
     <div class="iobar">
-      <div class="cluster">
-        <span class="field-lbl">Driver</span>
-        <select id="driverSelect" class="io-select io-select-xs"><option value="">WebAudio</option></select>
-        <span class="field-lbl">Out</span>
-        <select id="deviceSelect" class="io-select"><option value="">Default Output</option></select>
-        <span class="field-lbl">Buf</span>
-        <select id="bufSelect" class="io-select io-select-xs">
-          <option value="0" selected>Auto</option>
-          <option value="128">128</option>
-          <option value="256">256</option>
-          <option value="512">512</option>
-          <option value="1024">1024</option>
-        </select>
-
-        <span class="field-lbl" style="margin-left:4px;">MIDI In</span>
-        <span id="rxLed" class="led" title="MIDI RX"></span>
-        <select id="midiInSelect" class="io-select"><option value="all">All Inputs</option></select>
-
-        <span class="field-lbl">Out</span>
-        <span id="txLed" class="led" title="MIDI TX"></span>
-        <select id="midiOutSelect" class="io-select"><option value="none">None</option></select>
-      </div>
-
       <div class="kit-bar">
         <span class="field-lbl">Kit</span>
         <button id="kitPrevBtn" type="button" class="btn btn-xs" title="Previous Kit">&lt;</button>
-        <select id="kitSelect" class="io-select" style="max-width:168px;"></select>
+        <select id="kitSelect" class="io-select" style="max-width:190px;"></select>
         <button id="kitNextBtn" type="button" class="btn btn-xs" title="Next Kit">&gt;</button>
         <button id="saveKitBtn" type="button" class="btn btn-xs btn-accent">Save Kit</button>
         <button id="saveKitAsBtn" type="button" class="btn btn-xs">Save As</button>
@@ -915,10 +983,16 @@
           Collect Samples
         </label>
       </div>
+
+      <div class="cluster">
+        <span id="statusLine" class="status-line">Left-click step = toggle · Drag vertically = velocity · Right-click = probability</span>
+        <button id="saveProjBtn" type="button" class="btn btn-xs">Save Proj</button>
+        <button id="loadProjBtn" type="button" class="btn btn-xs">Load Proj</button>
+      </div>
     </div>
 
     <!-- ===============================================================
-         ROW 3: 8 PATTERN SLOTS, LENGTH, PAGE & PROJECT
+         ROW 3: 8 PATTERN SLOTS, LENGTH, PAGE & HARDWARE SUMMARY
     ================================================================ -->
     <div class="patbar">
       <div class="cluster">
@@ -941,11 +1015,11 @@
         </div>
 
         <button id="clearPatBtn" type="button" class="btn btn-xs">Clear Pat</button>
-        <button id="saveProjBtn" type="button" class="btn btn-xs">Save Proj</button>
-        <button id="loadProjBtn" type="button" class="btn btn-xs">Load Proj</button>
       </div>
 
-      <span id="statusLine" class="status-line">Left-click step = toggle · Drag vertically = velocity · Right-click = probability</span>
+      <button id="ioSummaryBtn" type="button" class="io-summary-btn" title="Open Audio / MIDI Settings">
+        Audio: WebAudio · MIDI In: All
+      </button>
     </div>
 
     <!-- ===============================================================
@@ -1070,6 +1144,74 @@
   <input id="browserWavInput" type="file" accept=".wav,audio/wav" style="display:none;" />
   <input id="browserJsonInput" type="file" accept=".json,application/json" style="display:none;" />
 
+  <!-- Audio & MIDI Hardware Settings Modal -->
+  <div id="ioModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ioModalTitle">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-head">
+        <div id="ioModalTitle" class="modal-title">Audio &amp; MIDI Settings</div>
+        <button id="ioRescanBtn" type="button" class="btn btn-xs">Rescan Devices</button>
+      </div>
+
+      <div class="modal-section">
+        <div class="modal-section-title">Audio Output Engine</div>
+        <div class="modal-grid">
+          <label class="field-lbl" for="driverSelect">Audio Driver</label>
+          <select id="driverSelect" class="io-select modal-select"><option value="">WebAudio</option></select>
+
+          <label class="field-lbl" for="deviceSelect">Output Device</label>
+          <select id="deviceSelect" class="io-select modal-select"><option value="">Default Output</option></select>
+
+          <label class="field-lbl" for="srSelect">Sample Rate</label>
+          <select id="srSelect" class="io-select modal-select">
+            <option value="0" selected>Auto (Device Default)</option>
+            <option value="44100">44.1 kHz</option>
+            <option value="48000">48.0 kHz</option>
+            <option value="88200">88.2 kHz</option>
+            <option value="96000">96.0 kHz</option>
+          </select>
+
+          <label class="field-lbl" for="bufSelect">Buffer Size</label>
+          <select id="bufSelect" class="io-select modal-select">
+            <option value="0" selected>Auto</option>
+            <option value="128">128 samples</option>
+            <option value="256">256 samples</option>
+            <option value="512">512 samples</option>
+            <option value="1024">1024 samples</option>
+          </select>
+        </div>
+        <div id="ioAudioDetail" class="modal-hint">Web Audio Fallback</div>
+      </div>
+
+      <div class="modal-section">
+        <div class="modal-section-title">MIDI Ports &amp; Clock Sync</div>
+        <div class="modal-grid">
+          <label class="field-lbl" for="midiInSelect">MIDI Input</label>
+          <select id="midiInSelect" class="io-select modal-select"><option value="all">All Inputs</option></select>
+
+          <label class="field-lbl" for="midiOutSelect">MIDI Output</label>
+          <select id="midiOutSelect" class="io-select modal-select"><option value="none">None (Disabled)</option></select>
+
+          <label class="field-lbl" for="modalSyncSelect">Clock Sync</label>
+          <select id="modalSyncSelect" class="io-select modal-select">
+            <option value="INTERNAL">Internal Master (Send 24 PPQN Clock)</option>
+            <option value="EXTERNAL">External MIDI Slave (Follow 0xFA / 0xF8)</option>
+          </select>
+
+          <label class="field-lbl" for="modalSlavePlaySelect">Slave On Play</label>
+          <select id="modalSlavePlaySelect" class="io-select modal-select">
+            <option value="play">Play Pattern (Run Internal Sequencer)</option>
+            <option value="noplay">Do Not Play Pattern (Receive MIDI Notes Only)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <span class="modal-hint">Saved automatically and restored on restart</span>
+        <button id="ioCloseBtn" type="button" class="btn btn-accent active">Done</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Inline Save Kit As Modal -->
   <div id="saveModal" class="modal-backdrop" role="dialog" aria-modal="true">
     <div class="modal-card">
@@ -1079,7 +1221,7 @@
         <input id="modalCollectChk" type="checkbox" checked />
         Save Self-Contained Kit (copy WAV files into kit subfolder)
       </label>
-      <div class="modal-actions">
+      <div class="modal-actions" style="justify-content:flex-end;">
         <button id="modalCancelBtn" type="button" class="btn">Cancel</button>
         <button id="modalConfirmBtn" type="button" class="btn btn-accent active">Save Kit</button>
       </div>
@@ -1147,6 +1289,7 @@
         swing: 0.54,
         masterVolume: 0.82,
         syncMode: 'INTERNAL',
+        slavePlayPattern: true,
         clockLocked: false,
 
         currentPattern: 0,
@@ -1159,6 +1302,10 @@
         kitList: [
           { name: '01_Analog_Synth_Kit', path: '01_Analog_Synth_Kit', isFactory: true },
           { name: '02_Hybrid_Electro_Kit', path: '02_Hybrid_Electro_Kit', isFactory: true },
+          { name: '03_Deep_Techno_909_Kit', path: '03_Deep_Techno_909_Kit', isFactory: true },
+          { name: '04_LoFi_Tape_Dust_Kit', path: '04_LoFi_Tape_Dust_Kit', isFactory: true },
+          { name: '05_IDM_FM_Glitch_Kit', path: '05_IDM_FM_Glitch_Kit', isFactory: true },
+          { name: '06_Acid_House_Club_Kit', path: '06_Acid_House_Club_Kit', isFactory: true },
         ],
 
         tracks: DEFAULT_TRACKS.map(([name, algo, tune, decay, cutoff, resonance, filterType, drive, pan, chokeGroup, midi]) => ({
@@ -1221,17 +1368,27 @@
         masterVal: $('masterVal'),
         syncMasterBtn: $('syncMasterBtn'),
         syncSlaveBtn: $('syncSlaveBtn'),
+        slavePlayBtn: $('slavePlayBtn'),
         clockLed: $('clockLed'),
         cpuVal: $('cpuVal'),
         voiceVal: $('voiceVal'),
         peakL: $('peakL'),
         peakR: $('peakR'),
 
+        openIoModalBtn: $('openIoModalBtn'),
+        ioSummaryBtn: $('ioSummaryBtn'),
+        ioModal: $('ioModal'),
+        ioRescanBtn: $('ioRescanBtn'),
+        ioCloseBtn: $('ioCloseBtn'),
+        ioAudioDetail: $('ioAudioDetail'),
         driverSelect: $('driverSelect'),
         deviceSelect: $('deviceSelect'),
+        srSelect: $('srSelect'),
         bufSelect: $('bufSelect'),
         midiInSelect: $('midiInSelect'),
         midiOutSelect: $('midiOutSelect'),
+        modalSyncSelect: $('modalSyncSelect'),
+        modalSlavePlaySelect: $('modalSlavePlaySelect'),
         rxLed: $('rxLed'),
         txLed: $('txLed'),
 
@@ -2037,6 +2194,119 @@
         renderKitDropdown();
       }
 
+      function buildBrowserFactoryKit(name) {
+        const make = (rows) => ({
+          name,
+          version: 1,
+          tracks: rows.map(([tName, algo, tune, decay, cutoff, resonance, filterType, drive, pan, chokeGroup, midi]) => ({
+            name: tName,
+            samplePath: null,
+            ccMappings: [],
+            params: {
+              mode: 'SYNTH',
+              synthAlgo: algo,
+              tune,
+              startTrim: 0,
+              attack: 0,
+              decay,
+              cutoff,
+              resonance,
+              filterType,
+              drive,
+              pan,
+              level: 0.84,
+              mute: false,
+              solo: false,
+              chokeGroup,
+              midiNoteIn: midi,
+              midiNoteOut: midi,
+            },
+          })),
+        });
+        if (name === '01_Analog_Synth_Kit') return make(DEFAULT_TRACKS);
+        if (name === '02_Hybrid_Electro_Kit') {
+          return make([
+            ['ELECTRO BD', 'KICK', 1.5, 0.38, 0.94, 0.14, 'LP', 0.45, 0.00, 0, 36],
+            ['ZAP KICK', 'KICK', 6.0, 0.30, 0.86, 0.08, 'LP', 0.35, 0.00, 0, 35],
+            ['SNAP SNARE', 'SNARE', 3.5, 0.34, 0.96, 0.12, 'LP', 0.38, -0.06, 0, 38],
+            ['TIGHT CLAP', 'CLAP', 2.0, 0.32, 0.94, 0.18, 'LP', 0.30, 0.10, 0, 39],
+            ['WOOD CLICK', 'RIM', 5.0, 0.20, 0.92, 0.20, 'LP', 0.24, -0.22, 0, 37],
+            ['LASER TOM', 'TOM', -3.0, 0.34, 0.88, 0.12, 'LP', 0.32, -0.32, 0, 41],
+            ['SYNTH TOM', 'TOM', 3.0, 0.32, 0.90, 0.12, 'LP', 0.28, 0.08, 0, 45],
+            ['GLITCH RIM', 'RIM', 9.0, 0.22, 0.94, 0.12, 'LP', 0.42, 0.34, 0, 48],
+            ['CRISP CH', 'CLOSEDHAT', 4.0, 0.16, 0.98, 0.10, 'LP', 0.18, -0.26, 1, 42],
+            ['SIZZLE OH', 'OPENHAT', 3.0, 0.48, 0.96, 0.12, 'LP', 0.22, -0.20, 1, 46],
+            ['METAL CLANG', 'PERCFM', -2.0, 0.44, 0.92, 0.22, 'LP', 0.40, 0.28, 2, 49],
+            ['FM STAB', 'PERCFM', 12.0, 0.50, 0.95, 0.24, 'LP', 0.30, 0.40, 2, 51],
+          ]);
+        }
+        if (name === '03_Deep_Techno_909_Kit') {
+          return make([
+            ['909 PUNCH', 'KICK', -1.0, 0.58, 0.84, 0.16, 'LP', 0.62, 0.00, 0, 36],
+            ['RUMBLE SUB', 'KICK', -9.0, 0.88, 0.42, 0.24, 'LP', 0.72, 0.00, 0, 35],
+            ['IND SNARE', 'SNARE', -2.5, 0.48, 0.86, 0.22, 'LP', 0.58, -0.05, 0, 38],
+            ['WARE CLAP', 'CLAP', -1.5, 0.54, 0.82, 0.26, 'LP', 0.48, 0.12, 0, 39],
+            ['STEEL RIM', 'RIM', 3.0, 0.24, 0.92, 0.34, 'HP', 0.50, -0.25, 0, 37],
+            ['DARK TOM L', 'TOM', -8.0, 0.52, 0.68, 0.20, 'LP', 0.46, -0.30, 0, 41],
+            ['DARK TOM M', 'TOM', -3.0, 0.46, 0.74, 0.18, 'LP', 0.42, 0.10, 0, 45],
+            ['METL HIT', 'PERCFM', -4.0, 0.42, 0.88, 0.38, 'LP', 0.64, 0.30, 0, 48],
+            ['909 CL HAT', 'CLOSEDHAT', 2.0, 0.18, 0.34, 0.18, 'HP', 0.24, -0.22, 1, 42],
+            ['909 OP HAT', 'OPENHAT', 1.5, 0.64, 0.30, 0.20, 'HP', 0.28, -0.18, 1, 46],
+            ['FM CLANG', 'PERCFM', 4.5, 0.54, 0.90, 0.42, 'LP', 0.56, -0.36, 2, 49],
+            ['RIDE METAL', 'OPENHAT', 7.0, 0.78, 0.44, 0.26, 'HP', 0.22, 0.38, 2, 51],
+          ]);
+        }
+        if (name === '04_LoFi_Tape_Dust_Kit') {
+          return make([
+            ['DUSTY BD', 'KICK', -4.5, 0.46, 0.54, 0.22, 'LP', 0.42, 0.00, 0, 36],
+            ['THUMP SUB', 'KICK', -8.0, 0.66, 0.44, 0.14, 'LP', 0.36, 0.00, 0, 35],
+            ['TAPE SNARE', 'SNARE', -3.5, 0.36, 0.62, 0.20, 'LP', 0.44, -0.08, 0, 38],
+            ['VINYL CLAP', 'CLAP', -4.0, 0.40, 0.58, 0.18, 'LP', 0.38, 0.14, 0, 39],
+            ['WOOD KNOCK', 'RIM', -5.0, 0.22, 0.64, 0.26, 'LP', 0.28, -0.24, 0, 37],
+            ['WARM TOM L', 'TOM', -7.0, 0.44, 0.56, 0.18, 'LP', 0.32, -0.32, 0, 41],
+            ['WARM TOM M', 'TOM', -2.0, 0.38, 0.60, 0.16, 'LP', 0.30, 0.10, 0, 45],
+            ['WARM TOM H', 'TOM', 2.0, 0.34, 0.62, 0.16, 'LP', 0.26, 0.30, 0, 48],
+            ['SOFT CH', 'CLOSEDHAT', -5.0, 0.16, 0.66, 0.14, 'LP', 0.22, -0.28, 1, 42],
+            ['DUST OH', 'OPENHAT', -4.0, 0.46, 0.64, 0.16, 'LP', 0.24, -0.20, 1, 46],
+            ['KALIMBA FM', 'PERCFM', 0.0, 0.34, 0.58, 0.28, 'LP', 0.24, 0.26, 2, 49],
+            ['TAPE CHIME', 'PERCFM', 7.0, 0.58, 0.60, 0.22, 'LP', 0.20, -0.34, 2, 51],
+          ]);
+        }
+        if (name === '05_IDM_FM_Glitch_Kit') {
+          return make([
+            ['CLICK KICK', 'KICK', 4.0, 0.28, 0.94, 0.32, 'LP', 0.52, 0.00, 0, 36],
+            ['SUB DROP', 'KICK', -11.0, 0.82, 0.48, 0.30, 'LP', 0.40, 0.00, 0, 35],
+            ['MICRO SNR', 'SNARE', 9.0, 0.18, 0.96, 0.46, 'LP', 0.48, -0.18, 0, 38],
+            ['GLITCH CLP', 'CLAP', 8.0, 0.22, 0.42, 0.44, 'HP', 0.45, 0.24, 0, 39],
+            ['TICK IMP', 'RIM', 14.0, 0.10, 0.98, 0.52, 'LP', 0.36, -0.45, 0, 37],
+            ['ZAP FM 1', 'PERCFM', -6.0, 0.24, 0.88, 0.48, 'LP', 0.54, -0.42, 3, 41],
+            ['ZAP FM 2', 'PERCFM', 6.0, 0.20, 0.92, 0.52, 'LP', 0.48, 0.38, 3, 45],
+            ['RESO BLIP', 'TOM', 15.0, 0.16, 0.82, 0.62, 'LP', 0.38, 0.50, 0, 48],
+            ['TINY HAT', 'CLOSEDHAT', 11.0, 0.08, 0.55, 0.36, 'HP', 0.30, -0.52, 1, 42],
+            ['SHIMMER OH', 'OPENHAT', 10.0, 0.44, 0.48, 0.42, 'HP', 0.34, 0.46, 1, 46],
+            ['GLASS RING', 'PERCFM', 13.0, 0.62, 0.96, 0.44, 'LP', 0.26, -0.60, 2, 49],
+            ['METAL PING', 'PERCFM', 19.0, 0.74, 0.52, 0.48, 'HP', 0.28, 0.60, 2, 51],
+          ]);
+        }
+        if (name === '06_Acid_House_Club_Kit') {
+          return make([
+            ['HOUSE BD', 'KICK', 0.0, 0.54, 0.90, 0.14, 'LP', 0.34, 0.00, 0, 36],
+            ['BOOM 808', 'KICK', -5.0, 0.82, 0.58, 0.10, 'LP', 0.26, 0.00, 0, 35],
+            ['CLUB SNARE', 'SNARE', 2.0, 0.36, 0.92, 0.16, 'LP', 0.30, -0.04, 0, 38],
+            ['HOUSE CLAP', 'CLAP', 1.5, 0.48, 0.90, 0.20, 'LP', 0.26, 0.08, 0, 39],
+            ['707 RIM', 'RIM', 3.0, 0.24, 0.94, 0.22, 'LP', 0.20, -0.20, 0, 37],
+            ['ACID TOM L', 'TOM', -4.0, 0.44, 0.86, 0.24, 'LP', 0.26, -0.28, 0, 41],
+            ['ACID TOM M', 'TOM', 1.0, 0.40, 0.88, 0.24, 'LP', 0.24, 0.06, 0, 45],
+            ['ACID TOM H', 'TOM', 6.0, 0.36, 0.90, 0.26, 'LP', 0.22, 0.30, 0, 48],
+            ['SHAKER CH', 'CLOSEDHAT', 3.0, 0.16, 0.32, 0.14, 'HP', 0.14, -0.24, 1, 42],
+            ['OFFBEAT OH', 'OPENHAT', 2.0, 0.52, 0.28, 0.16, 'HP', 0.16, -0.16, 1, 46],
+            ['COWBELL FM', 'PERCFM', 5.0, 0.30, 0.88, 0.30, 'LP', 0.30, 0.24, 2, 49],
+            ['CHORD STAB', 'PERCFM', 12.0, 0.46, 0.84, 0.34, 'LP', 0.28, -0.28, 2, 51],
+          ]);
+        }
+        return null;
+      }
+
       async function loadKitByName(name) {
         if (IS_NATIVE) {
           const payload = await invoke('load_user_kit', { pathOrName: name });
@@ -2045,7 +2315,7 @@
             ui.kitSelect.value = state.currentKitName;
           }
         } else {
-          // Browser fallback: restore from localStorage or built-in kits
+          // Browser fallback: restore from localStorage or built-in factory kits
           const raw = localStorage.getItem(`hybrid12_kit_${name}`);
           if (raw) {
             try {
@@ -2054,6 +2324,12 @@
               ui.kitSelect.value = name;
               return;
             } catch {}
+          }
+          const builtIn = buildBrowserFactoryKit(name);
+          if (builtIn) {
+            applyKitPayloadFromBackend({ kit: builtIn, samples: [] });
+            ui.kitSelect.value = name;
+            return;
           }
           state.currentKitName = name;
           ui.kitSelect.value = name;
@@ -2264,20 +2540,48 @@
         }
       });
 
-      ui.syncMasterBtn.addEventListener('click', () => {
-        state.syncMode = 'INTERNAL';
-        ui.syncMasterBtn.classList.add('active');
-        ui.syncSlaveBtn.classList.remove('active');
-        void invoke('transport_set_sync_mode', { mode: 'INTERNAL' });
-      });
+      function applySyncModeUI(mode, notifyBackend) {
+        const normalized = mode === 'EXTERNAL' ? 'EXTERNAL' : 'INTERNAL';
+        state.syncMode = normalized;
+        ui.syncMasterBtn.classList.toggle('active', normalized === 'INTERNAL');
+        ui.syncSlaveBtn.classList.toggle('active', normalized === 'EXTERNAL');
+        ui.modalSyncSelect.value = normalized;
+        ui.slavePlayBtn.style.display = normalized === 'EXTERNAL' ? 'inline-flex' : 'none';
+        if (notifyBackend) {
+          void invoke('transport_set_sync_mode', { mode: normalized });
+          if (!IS_NATIVE) {
+            try { localStorage.setItem('hybrid12_sync_mode', normalized); } catch {}
+          }
+          if (normalized === 'EXTERNAL') {
+            setStatus(state.slavePlayPattern
+              ? 'MIDI Slave: Play Pattern on external Start (0xFA / 0xF8)'
+              : 'MIDI Slave: Do Not Play Pattern (receiving MIDI notes only)');
+          }
+        }
+      }
 
-      ui.syncSlaveBtn.addEventListener('click', () => {
-        state.syncMode = 'EXTERNAL';
-        ui.syncSlaveBtn.classList.add('active');
-        ui.syncMasterBtn.classList.remove('active');
-        void invoke('transport_set_sync_mode', { mode: 'EXTERNAL' });
-        setStatus('Waiting for External MIDI Clock (0xFA / 0xF8)...');
-      });
+      function applySlavePlayPatternUI(playPattern, notifyBackend) {
+        const enabled = Boolean(playPattern);
+        state.slavePlayPattern = enabled;
+        ui.slavePlayBtn.textContent = enabled ? 'Play Pattern' : 'No Pattern';
+        ui.slavePlayBtn.classList.toggle('active', enabled);
+        ui.modalSlavePlaySelect.value = enabled ? 'play' : 'noplay';
+        if (notifyBackend) {
+          void invoke('transport_set_slave_play_pattern', { playPattern: enabled });
+          if (!IS_NATIVE) {
+            try { localStorage.setItem('hybrid12_slave_play_pattern', enabled ? '1' : '0'); } catch {}
+          }
+          setStatus(enabled
+            ? 'MIDI Slave: Play Pattern on external MIDI Play'
+            : 'MIDI Slave: Do Not Play Pattern (receive MIDI notes only)');
+        }
+      }
+
+      ui.syncMasterBtn.addEventListener('click', () => applySyncModeUI('INTERNAL', true));
+      ui.syncSlaveBtn.addEventListener('click', () => applySyncModeUI('EXTERNAL', true));
+      ui.modalSyncSelect.addEventListener('change', () => applySyncModeUI(ui.modalSyncSelect.value, true));
+      ui.slavePlayBtn.addEventListener('click', () => applySlavePlayPatternUI(!state.slavePlayPattern, true));
+      ui.modalSlavePlaySelect.addEventListener('change', () => applySlavePlayPatternUI(ui.modalSlavePlaySelect.value === 'play', true));
 
       ui.lenSeg.querySelectorAll('button').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -2387,38 +2691,107 @@
         refreshRackUI();
       });
 
-      // Audio / MIDI Hardware selectors
-      async function reconfigureAudio() {
-        if (!IS_NATIVE) return;
-        const info = await invoke('audio_configure', {
-          driver: ui.driverSelect.value || null,
-          deviceName: ui.deviceSelect.value || null,
-          bufferSize: Number(ui.bufSelect.value) || null,
-          sampleRate: null,
-        });
-        if (info) populateAudioControls(info);
+      // Audio / MIDI Modal & Hardware Persistence
+      let lastAudioInfo = null;
+      let lastMidiInfo = null;
+
+      function updateIoSummaryLabel() {
+        const audioTxt = lastAudioInfo
+          ? `${lastAudioInfo.driver} · ${lastAudioInfo.deviceName} (${(lastAudioInfo.sampleRate / 1000).toFixed(1)}kHz)`
+          : 'WebAudio';
+        let midiInTxt = 'All';
+        if (lastMidiInfo) {
+          midiInTxt = lastMidiInfo.selectedInName === 'all'
+            ? 'All'
+            : (lastMidiInfo.selectedInName === 'none' ? 'Off' : lastMidiInfo.selectedInName);
+        }
+        const midiOutTxt = lastMidiInfo && lastMidiInfo.selectedOutName && lastMidiInfo.selectedOutName !== 'none'
+          ? ` · Out: ${lastMidiInfo.selectedOutName}`
+          : '';
+        ui.ioSummaryBtn.textContent = `${audioTxt} · MIDI In: ${midiInTxt}${midiOutTxt}`;
       }
-      ui.driverSelect.addEventListener('change', async () => {
+
+      function openIoModal() {
+        ui.ioModal.classList.add('open');
+        if (IS_NATIVE) {
+          void refreshHardwareLists();
+        }
+      }
+
+      function closeIoModal() {
+        ui.ioModal.classList.remove('open');
+      }
+
+      ui.openIoModalBtn.addEventListener('click', openIoModal);
+      ui.ioSummaryBtn.addEventListener('click', openIoModal);
+      ui.ioCloseBtn.addEventListener('click', closeIoModal);
+      ui.ioModal.addEventListener('click', (e) => {
+        if (e.target === ui.ioModal) closeIoModal();
+      });
+      ui.saveModal.addEventListener('click', (e) => {
+        if (e.target === ui.saveModal) ui.saveModal.classList.remove('open');
+      });
+
+      async function refreshHardwareLists() {
         if (!IS_NATIVE) return;
+        const [info, midiDevs, saved] = await Promise.all([
+          invoke('audio_get_info'),
+          invoke('midi_list_devices'),
+          invoke('settings_get'),
+        ]);
+        if (info) populateAudioControls(info, saved);
+        if (midiDevs) populateMidiControls(midiDevs);
+        if (saved && typeof saved.slavePlayPattern === 'boolean') {
+          applySlavePlayPatternUI(saved.slavePlayPattern, false);
+        }
+        if (saved && saved.syncMode) applySyncModeUI(saved.syncMode, false);
+        updateIoSummaryLabel();
+      }
+
+      ui.ioRescanBtn.addEventListener('click', async () => {
+        await refreshHardwareLists();
+        setStatus('Rescanned Audio & MIDI devices');
+      });
+
+      async function reconfigureAudio(resetDevice) {
+        if (!IS_NATIVE) return;
+        const reqSr = Number(ui.srSelect.value) || null;
+        const reqBuf = Number(ui.bufSelect.value) || null;
         const info = await invoke('audio_configure', {
           driver: ui.driverSelect.value || null,
-          deviceName: null,
-          bufferSize: Number(ui.bufSelect.value) || null,
-          sampleRate: null,
+          deviceName: resetDevice ? null : (ui.deviceSelect.value || null),
+          bufferSize: reqBuf,
+          sampleRate: reqSr,
         });
-        if (info) populateAudioControls(info);
-      });
-      ui.deviceSelect.addEventListener('change', reconfigureAudio);
-      ui.bufSelect.addEventListener('change', reconfigureAudio);
+        if (info) {
+          populateAudioControls(info, { sampleRate: reqSr, bufferSize: reqBuf });
+          updateIoSummaryLabel();
+        }
+      }
 
-      ui.midiInSelect.addEventListener('change', () => {
-        void invoke('midi_connect_in', { deviceId: ui.midiInSelect.value });
-      });
-      ui.midiOutSelect.addEventListener('change', () => {
-        void invoke('midi_connect_out', { deviceId: ui.midiOutSelect.value });
+      ui.driverSelect.addEventListener('change', () => void reconfigureAudio(true));
+      ui.deviceSelect.addEventListener('change', () => void reconfigureAudio(false));
+      ui.srSelect.addEventListener('change', () => void reconfigureAudio(false));
+      ui.bufSelect.addEventListener('change', () => void reconfigureAudio(false));
+
+      ui.midiInSelect.addEventListener('change', async () => {
+        const res = await invoke('midi_connect_in', { deviceId: ui.midiInSelect.value });
+        if (res) {
+          populateMidiControls(res);
+          updateIoSummaryLabel();
+        }
       });
 
-      function populateAudioControls(info) {
+      ui.midiOutSelect.addEventListener('change', async () => {
+        const res = await invoke('midi_connect_out', { deviceId: ui.midiOutSelect.value });
+        if (res) {
+          populateMidiControls(res);
+          updateIoSummaryLabel();
+        }
+      });
+
+      function populateAudioControls(info, savedSettings) {
+        lastAudioInfo = info;
         ui.engineTag.textContent = `Rust ${info.driver} ${(info.sampleRate / 1000).toFixed(1)}kHz`;
         ui.driverSelect.innerHTML = '';
         for (const d of info.availableDrivers) {
@@ -2435,10 +2808,22 @@
           ui.deviceSelect.appendChild(o);
         }
         ui.deviceSelect.value = info.deviceName;
-        setStatus(`${info.driver} · ${info.deviceName} · ${(info.sampleRate / 1000).toFixed(1)} kHz · ${info.bufferSize} smp (${info.estimatedLatencyMs.toFixed(1)} ms)`);
+
+        const reqBuf = typeof info.requestedBufferSize === 'number'
+          ? info.requestedBufferSize
+          : (savedSettings && savedSettings.bufferSize ? savedSettings.bufferSize : 0);
+        ui.bufSelect.value = String(reqBuf);
+
+        const reqSr = savedSettings && savedSettings.sampleRate ? savedSettings.sampleRate : 0;
+        ui.srSelect.value = String(reqSr);
+
+        const detail = `${info.driver} · ${info.deviceName} · ${(info.sampleRate / 1000).toFixed(1)} kHz · ${info.bufferSize} smp (${info.estimatedLatencyMs.toFixed(1)} ms)`;
+        ui.ioAudioDetail.textContent = detail;
+        setStatus(detail);
       }
 
       function populateMidiControls(devs) {
+        lastMidiInfo = devs;
         ui.midiInSelect.innerHTML = '';
         const allOpt = document.createElement('option');
         allOpt.value = 'all';
@@ -2452,6 +2837,9 @@
           o.value = d.id; o.textContent = d.name;
           ui.midiInSelect.appendChild(o);
         }
+        if (devs.selectedIn) {
+          ui.midiInSelect.value = devs.selectedIn;
+        }
 
         ui.midiOutSelect.innerHTML = '';
         const noneOut = document.createElement('option');
@@ -2462,6 +2850,9 @@
           const o = document.createElement('option');
           o.value = d.id; o.textContent = d.name;
           ui.midiOutSelect.appendChild(o);
+        }
+        if (devs.selectedOut) {
+          ui.midiOutSelect.value = devs.selectedOut;
         }
       }
 
@@ -2502,11 +2893,8 @@
           ch.onmessage = applyTelemetry;
           await invoke('subscribe_telemetry', { onEvent: ch });
         }
-        const info = await invoke('audio_get_info');
-        if (info) populateAudioControls(info);
 
-        const midiDevs = await invoke('midi_list_devices');
-        if (midiDevs) populateMidiControls(midiDevs);
+        await refreshHardwareLists();
 
         const pats = await invoke('pattern_get_all');
         if (Array.isArray(pats) && pats.length === PATTERN_SLOTS) {
@@ -2640,8 +3028,13 @@
         requestAnimationFrame(loop);
       }
 
-      // Spacebar Play/Stop shortcut
+      // Spacebar Play/Stop & Escape modal close shortcuts
       window.addEventListener('keydown', (e) => {
+        if (e.code === 'Escape') {
+          closeIoModal();
+          ui.saveModal.classList.remove('open');
+          return;
+        }
         if (e.code === 'Space' && !['INPUT', 'SELECT'].includes(document.activeElement?.tagName)) {
           e.preventDefault();
           if (state.playing) ui.stopBtn.click();
@@ -2654,10 +3047,18 @@
       buildSequencerGrid();
       renderKitDropdown();
       refreshRackUI();
+      updateIoSummaryLabel();
       window.addEventListener('resize', drawWaveCanvas);
 
       if (IS_NATIVE) {
         void initNative();
+      } else {
+        try {
+          const savedSlavePlay = localStorage.getItem('hybrid12_slave_play_pattern');
+          if (savedSlavePlay !== null) applySlavePlayPatternUI(savedSlavePlay === '1', false);
+          const savedSync = localStorage.getItem('hybrid12_sync_mode');
+          if (savedSync) applySyncModeUI(savedSync, false);
+        } catch {}
       }
       requestAnimationFrame(loop);
     })();

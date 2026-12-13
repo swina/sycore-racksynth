@@ -22,6 +22,10 @@ pub struct MidiPortInfo {
 pub struct MidiDevicesPayload {
     pub inputs: Vec<MidiPortInfo>,
     pub outputs: Vec<MidiPortInfo>,
+    pub selected_in: String,
+    pub selected_in_name: String,
+    pub selected_out: String,
+    pub selected_out_name: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -77,6 +81,10 @@ pub struct MidiSyncManager {
     rx_led: Arc<AtomicBool>,
     tx_led: Arc<AtomicBool>,
     app_handle: AppHandle,
+    selected_in_id: String,
+    selected_in_name: String,
+    selected_out_id: String,
+    selected_out_name: String,
 }
 
 impl MidiSyncManager {
@@ -85,6 +93,8 @@ impl MidiSyncManager {
         rx_led: Arc<AtomicBool>,
         tx_led: Arc<AtomicBool>,
         app_handle: AppHandle,
+        initial_midi_in: &str,
+        initial_midi_out: &str,
     ) -> Self {
         let (midi_out_tx, midi_out_rx): (Sender<MidiOutEvent>, Receiver<MidiOutEvent>) =
             bounded(2048);
@@ -137,8 +147,27 @@ impl MidiSyncManager {
             rx_led,
             tx_led,
             app_handle,
+            selected_in_id: "all".to_string(),
+            selected_in_name: "all".to_string(),
+            selected_out_id: "none".to_string(),
+            selected_out_name: "none".to_string(),
         };
-        let _ = mgr.connect_in("all".to_string());
+        let in_target = if initial_midi_in.trim().is_empty() {
+            "all"
+        } else {
+            initial_midi_in
+        };
+        if mgr.connect_in(in_target.to_string()).is_err() {
+            let _ = mgr.connect_in("all".to_string());
+        }
+        let out_target = if initial_midi_out.trim().is_empty() {
+            "none"
+        } else {
+            initial_midi_out
+        };
+        if out_target != "none" && mgr.connect_out(out_target.to_string()).is_err() {
+            let _ = mgr.connect_out("none".to_string());
+        }
         mgr
     }
 
@@ -206,24 +235,65 @@ impl MidiSyncManager {
             Err(_) => vec![],
         };
 
-        MidiDevicesPayload { inputs, outputs }
+        MidiDevicesPayload {
+            inputs,
+            outputs,
+            selected_in: self.selected_in_id.clone(),
+            selected_in_name: self.selected_in_name.clone(),
+            selected_out: self.selected_out_id.clone(),
+            selected_out_name: self.selected_out_name.clone(),
+        }
+    }
+
+    pub fn selected_in_setting(&self) -> String {
+        self.selected_in_name.clone()
+    }
+
+    pub fn selected_out_setting(&self) -> String {
+        self.selected_out_name.clone()
     }
 
     pub fn connect_in(&mut self, device_id: String) -> Result<MidiDevicesPayload, String> {
         self.in_connections.clear();
         if device_id == "none" {
+            self.selected_in_id = "none".to_string();
+            self.selected_in_name = "none".to_string();
             return Ok(self.list_devices());
         }
 
         let scanner = MidiInput::new("HYBRID-12 Probe").map_err(|e| e.to_string())?;
-        let port_count = scanner.ports().len();
+        let scan_ports = scanner.ports();
+        let port_names: Vec<String> = scan_ports
+            .iter()
+            .enumerate()
+            .map(|(idx, p)| {
+                scanner
+                    .port_name(p)
+                    .unwrap_or_else(|_| format!("MIDI In {}", idx + 1))
+            })
+            .collect();
 
-        for idx in 0..port_count {
-            let id_str = idx.to_string();
-            if device_id != "all" && device_id != id_str {
-                continue;
+        // Resolve target: "all", exact port name, or numeric index
+        let matched_indices: Vec<usize> = if device_id == "all" {
+            (0..port_names.len()).collect()
+        } else if let Some(idx) = port_names.iter().position(|n| n == &device_id) {
+            vec![idx]
+        } else if let Ok(idx) = device_id.parse::<usize>() {
+            if idx < port_names.len() {
+                vec![idx]
+            } else {
+                vec![]
             }
+        } else {
+            vec![]
+        };
 
+        if device_id != "all" && matched_indices.is_empty() {
+            return Err(format!("MIDI In port '{}' not found", device_id));
+        }
+
+        for idx in &matched_indices {
+            let idx = *idx;
             let mut midi_in =
                 MidiInput::new(&format!("HYBRID-12 In {}", idx)).map_err(|e| e.to_string())?;
             // IMPORTANT: Do NOT ignore Time/Clock (0xF8/0xFA/0xFB/0xFC) so Slave sync works!
@@ -398,6 +468,17 @@ impl MidiSyncManager {
             }
         }
 
+        if device_id == "all" {
+            self.selected_in_id = "all".to_string();
+            self.selected_in_name = "all".to_string();
+        } else if let Some(&idx) = matched_indices.first() {
+            self.selected_in_id = idx.to_string();
+            self.selected_in_name = port_names
+                .get(idx)
+                .cloned()
+                .unwrap_or_else(|| idx.to_string());
+        }
+
         Ok(self.list_devices())
     }
 
@@ -406,18 +487,39 @@ impl MidiSyncManager {
             *guard = None;
         }
         if device_id == "none" || device_id.is_empty() {
+            self.selected_out_id = "none".to_string();
+            self.selected_out_name = "none".to_string();
             return Ok(self.list_devices());
         }
 
-        let target_idx: usize = device_id
-            .parse()
-            .map_err(|_| format!("Invalid MIDI Out port id '{}'", device_id))?;
-
         let midi_out = MidiOutput::new("HYBRID-12 Out").map_err(|e| e.to_string())?;
         let ports = midi_out.ports();
+        let port_names: Vec<String> = ports
+            .iter()
+            .enumerate()
+            .map(|(idx, p)| {
+                midi_out
+                    .port_name(p)
+                    .unwrap_or_else(|_| format!("MIDI Out {}", idx + 1))
+            })
+            .collect();
+
+        // Match by exact port name first, then numeric index
+        let target_idx = if let Some(idx) = port_names.iter().position(|n| n == &device_id) {
+            idx
+        } else {
+            device_id
+                .parse::<usize>()
+                .map_err(|_| format!("MIDI Out port '{}' not found", device_id))?
+        };
+
         let port = ports
             .get(target_idx)
             .ok_or_else(|| format!("MIDI Out port '{}' not found", device_id))?;
+        let resolved_name = port_names
+            .get(target_idx)
+            .cloned()
+            .unwrap_or_else(|| target_idx.to_string());
 
         let conn = midi_out
             .connect(port, "hybrid12-out")
@@ -426,6 +528,9 @@ impl MidiSyncManager {
         if let Ok(mut guard) = self.out_conn.lock() {
             *guard = Some(conn);
         }
+
+        self.selected_out_id = target_idx.to_string();
+        self.selected_out_name = resolved_name;
 
         Ok(self.list_devices())
     }

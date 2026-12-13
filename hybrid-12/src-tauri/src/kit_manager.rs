@@ -95,6 +95,80 @@ pub struct ProjectFile {
     pub patterns: Vec<PatternJson>,
 }
 
+fn default_midi_in() -> String {
+    "all".to_string()
+}
+
+fn default_midi_out() -> String {
+    "none".to_string()
+}
+
+fn default_sync_mode() -> String {
+    "INTERNAL".to_string()
+}
+
+fn default_slave_play_pattern() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettings {
+    #[serde(default)]
+    pub driver: Option<String>,
+    #[serde(default)]
+    pub device_name: Option<String>,
+    #[serde(default)]
+    pub sample_rate: Option<u32>,
+    #[serde(default)]
+    pub buffer_size: Option<u32>,
+    #[serde(default = "default_midi_in")]
+    pub midi_in: String,
+    #[serde(default = "default_midi_out")]
+    pub midi_out: String,
+    #[serde(default = "default_sync_mode")]
+    pub sync_mode: String,
+    #[serde(default = "default_slave_play_pattern")]
+    pub slave_play_pattern: bool,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            driver: None,
+            device_name: None,
+            sample_rate: None,
+            buffer_size: None,
+            midi_in: default_midi_in(),
+            midi_out: default_midi_out(),
+            sync_mode: default_sync_mode(),
+            slave_play_pattern: default_slave_play_pattern(),
+        }
+    }
+}
+
+pub fn settings_path(app_data_dir: &Path) -> PathBuf {
+    app_data_dir.join("settings.json")
+}
+
+pub fn load_app_settings(app_data_dir: &Path) -> AppSettings {
+    let path = settings_path(app_data_dir);
+    if let Ok(raw) = fs::read_to_string(&path) {
+        if let Ok(parsed) = serde_json::from_str::<AppSettings>(&raw) {
+            return parsed;
+        }
+    }
+    AppSettings::default()
+}
+
+pub fn save_app_settings(app_data_dir: &Path, settings: &AppSettings) -> Result<(), String> {
+    fs::create_dir_all(app_data_dir)
+        .map_err(|e| format!("Failed to create app data dir: {}", e))?;
+    let path = settings_path(app_data_dir);
+    let json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    fs::write(&path, json).map_err(|e| format!("Failed to write settings: {}", e))
+}
+
 pub fn kits_directory(app_data_dir: &Path) -> PathBuf {
     app_data_dir.join("kits")
 }
@@ -202,23 +276,150 @@ pub fn build_factory_electro_kit() -> DrumKit {
     kit
 }
 
-/// Ensures the user kits directory and the 2 default factory kits exist on disk.
+fn build_kit_from_defs(
+    kit_name: &str,
+    defs: &[(&str, VoiceMode, SynthAlgo, f32, f32, f32, f32, FilterType, f32, f32, f32, u8, u8); TRACK_COUNT],
+) -> DrumKit {
+    let tracks = defs
+        .iter()
+        .map(
+            |(name, mode, algo, tune, decay, cutoff, res, ft, drive, pan, level, choke, midi)| {
+                TrackKitEntry {
+                    name: (*name).to_string(),
+                    params: TrackDspParams {
+                        mode: *mode,
+                        synth_algo: *algo,
+                        tune: *tune,
+                        start_trim: 0.0,
+                        attack: 0.0,
+                        decay: *decay,
+                        cutoff: *cutoff,
+                        resonance: *res,
+                        filter_type: *ft,
+                        drive: *drive,
+                        pan: *pan,
+                        level: *level,
+                        mute: false,
+                        solo: false,
+                        choke_group: *choke,
+                        midi_note_in: *midi,
+                        midi_note_out: *midi,
+                    },
+                    sample_path: None,
+                    cc_mappings: vec![],
+                }
+            },
+        )
+        .collect();
+
+    DrumKit {
+        name: kit_name.to_string(),
+        version: 1,
+        tracks,
+    }
+}
+
+pub fn build_factory_techno_kit() -> DrumKit {
+    let defs: [(&str, VoiceMode, SynthAlgo, f32, f32, f32, f32, FilterType, f32, f32, f32, u8, u8); TRACK_COUNT] = [
+        ("909 PUNCH",   VoiceMode::Synth, SynthAlgo::Kick,      -1.0, 0.58, 0.84, 0.16, FilterType::Lp, 0.62,  0.00, 0.92, 0, 36),
+        ("RUMBLE SUB",  VoiceMode::Synth, SynthAlgo::Kick,      -9.0, 0.88, 0.42, 0.24, FilterType::Lp, 0.72,  0.00, 0.86, 0, 35),
+        ("IND SNARE",   VoiceMode::Synth, SynthAlgo::Snare,     -2.5, 0.48, 0.86, 0.22, FilterType::Lp, 0.58, -0.05, 0.84, 0, 38),
+        ("WARE CLAP",   VoiceMode::Synth, SynthAlgo::Clap,      -1.5, 0.54, 0.82, 0.26, FilterType::Lp, 0.48,  0.12, 0.82, 0, 39),
+        ("STEEL RIM",   VoiceMode::Synth, SynthAlgo::Rim,        3.0, 0.24, 0.92, 0.34, FilterType::Hp, 0.50, -0.25, 0.80, 0, 37),
+        ("DARK TOM L",  VoiceMode::Synth, SynthAlgo::Tom,       -8.0, 0.52, 0.68, 0.20, FilterType::Lp, 0.46, -0.30, 0.82, 0, 41),
+        ("DARK TOM M",  VoiceMode::Synth, SynthAlgo::Tom,       -3.0, 0.46, 0.74, 0.18, FilterType::Lp, 0.42,  0.10, 0.80, 0, 45),
+        ("METL HIT",    VoiceMode::Synth, SynthAlgo::PercFm,    -4.0, 0.42, 0.88, 0.38, FilterType::Lp, 0.64,  0.30, 0.82, 0, 48),
+        ("909 CL HAT",  VoiceMode::Synth, SynthAlgo::ClosedHat,  2.0, 0.18, 0.34, 0.18, FilterType::Hp, 0.24, -0.22, 0.78, 1, 42),
+        ("909 OP HAT",  VoiceMode::Synth, SynthAlgo::OpenHat,    1.5, 0.64, 0.30, 0.20, FilterType::Hp, 0.28, -0.18, 0.78, 1, 46),
+        ("FM CLANG",    VoiceMode::Synth, SynthAlgo::PercFm,     4.5, 0.54, 0.90, 0.42, FilterType::Lp, 0.56, -0.36, 0.78, 2, 49),
+        ("RIDE METAL",  VoiceMode::Synth, SynthAlgo::OpenHat,    7.0, 0.78, 0.44, 0.26, FilterType::Hp, 0.22,  0.38, 0.74, 2, 51),
+    ];
+    build_kit_from_defs("03_Deep_Techno_909_Kit", &defs)
+}
+
+pub fn build_factory_lofi_kit() -> DrumKit {
+    let defs: [(&str, VoiceMode, SynthAlgo, f32, f32, f32, f32, FilterType, f32, f32, f32, u8, u8); TRACK_COUNT] = [
+        ("DUSTY BD",    VoiceMode::Synth, SynthAlgo::Kick,      -4.5, 0.46, 0.54, 0.22, FilterType::Lp, 0.42,  0.00, 0.90, 0, 36),
+        ("THUMP SUB",   VoiceMode::Synth, SynthAlgo::Kick,      -8.0, 0.66, 0.44, 0.14, FilterType::Lp, 0.36,  0.00, 0.82, 0, 35),
+        ("TAPE SNARE",  VoiceMode::Synth, SynthAlgo::Snare,     -3.5, 0.36, 0.62, 0.20, FilterType::Lp, 0.44, -0.08, 0.84, 0, 38),
+        ("VINYL CLAP",  VoiceMode::Synth, SynthAlgo::Clap,      -4.0, 0.40, 0.58, 0.18, FilterType::Lp, 0.38,  0.14, 0.78, 0, 39),
+        ("WOOD KNOCK",  VoiceMode::Synth, SynthAlgo::Rim,       -5.0, 0.22, 0.64, 0.26, FilterType::Lp, 0.28, -0.24, 0.82, 0, 37),
+        ("WARM TOM L",  VoiceMode::Synth, SynthAlgo::Tom,       -7.0, 0.44, 0.56, 0.18, FilterType::Lp, 0.32, -0.32, 0.80, 0, 41),
+        ("WARM TOM M",  VoiceMode::Synth, SynthAlgo::Tom,       -2.0, 0.38, 0.60, 0.16, FilterType::Lp, 0.30,  0.10, 0.80, 0, 45),
+        ("WARM TOM H",  VoiceMode::Synth, SynthAlgo::Tom,        2.0, 0.34, 0.62, 0.16, FilterType::Lp, 0.26,  0.30, 0.78, 0, 48),
+        ("SOFT CH",     VoiceMode::Synth, SynthAlgo::ClosedHat, -5.0, 0.16, 0.66, 0.14, FilterType::Lp, 0.22, -0.28, 0.72, 1, 42),
+        ("DUST OH",     VoiceMode::Synth, SynthAlgo::OpenHat,   -4.0, 0.46, 0.64, 0.16, FilterType::Lp, 0.24, -0.20, 0.72, 1, 46),
+        ("KALIMBA FM",  VoiceMode::Synth, SynthAlgo::PercFm,     0.0, 0.34, 0.58, 0.28, FilterType::Lp, 0.24,  0.26, 0.78, 2, 49),
+        ("TAPE CHIME",  VoiceMode::Synth, SynthAlgo::PercFm,     7.0, 0.58, 0.60, 0.22, FilterType::Lp, 0.20, -0.34, 0.74, 2, 51),
+    ];
+    build_kit_from_defs("04_LoFi_Tape_Dust_Kit", &defs)
+}
+
+pub fn build_factory_idm_glitch_kit() -> DrumKit {
+    let defs: [(&str, VoiceMode, SynthAlgo, f32, f32, f32, f32, FilterType, f32, f32, f32, u8, u8); TRACK_COUNT] = [
+        ("CLICK KICK",  VoiceMode::Synth, SynthAlgo::Kick,       4.0, 0.28, 0.94, 0.32, FilterType::Lp, 0.52,  0.00, 0.90, 0, 36),
+        ("SUB DROP",    VoiceMode::Synth, SynthAlgo::Kick,     -11.0, 0.82, 0.48, 0.30, FilterType::Lp, 0.40,  0.00, 0.84, 0, 35),
+        ("MICRO SNR",   VoiceMode::Synth, SynthAlgo::Snare,      9.0, 0.18, 0.96, 0.46, FilterType::Lp, 0.48, -0.18, 0.82, 0, 38),
+        ("GLITCH CLP",  VoiceMode::Synth, SynthAlgo::Clap,       8.0, 0.22, 0.42, 0.44, FilterType::Hp, 0.45,  0.24, 0.80, 0, 39),
+        ("TICK IMP",    VoiceMode::Synth, SynthAlgo::Rim,       14.0, 0.10, 0.98, 0.52, FilterType::Lp, 0.36, -0.45, 0.82, 0, 37),
+        ("ZAP FM 1",    VoiceMode::Synth, SynthAlgo::PercFm,    -6.0, 0.24, 0.88, 0.48, FilterType::Lp, 0.54, -0.42, 0.82, 3, 41),
+        ("ZAP FM 2",    VoiceMode::Synth, SynthAlgo::PercFm,     6.0, 0.20, 0.92, 0.52, FilterType::Lp, 0.48,  0.38, 0.82, 3, 45),
+        ("RESO BLIP",   VoiceMode::Synth, SynthAlgo::Tom,       15.0, 0.16, 0.82, 0.62, FilterType::Lp, 0.38,  0.50, 0.80, 0, 48),
+        ("TINY HAT",    VoiceMode::Synth, SynthAlgo::ClosedHat, 11.0, 0.08, 0.55, 0.36, FilterType::Hp, 0.30, -0.52, 0.76, 1, 42),
+        ("SHIMMER OH",  VoiceMode::Synth, SynthAlgo::OpenHat,   10.0, 0.44, 0.48, 0.42, FilterType::Hp, 0.34,  0.46, 0.74, 1, 46),
+        ("GLASS RING",  VoiceMode::Synth, SynthAlgo::PercFm,    13.0, 0.62, 0.96, 0.44, FilterType::Lp, 0.26, -0.60, 0.78, 2, 49),
+        ("METAL PING",  VoiceMode::Synth, SynthAlgo::PercFm,    19.0, 0.74, 0.52, 0.48, FilterType::Hp, 0.28,  0.60, 0.74, 2, 51),
+    ];
+    build_kit_from_defs("05_IDM_FM_Glitch_Kit", &defs)
+}
+
+pub fn build_factory_acid_house_kit() -> DrumKit {
+    let defs: [(&str, VoiceMode, SynthAlgo, f32, f32, f32, f32, FilterType, f32, f32, f32, u8, u8); TRACK_COUNT] = [
+        ("HOUSE BD",    VoiceMode::Synth, SynthAlgo::Kick,       0.0, 0.54, 0.90, 0.14, FilterType::Lp, 0.34,  0.00, 0.92, 0, 36),
+        ("BOOM 808",    VoiceMode::Synth, SynthAlgo::Kick,      -5.0, 0.82, 0.58, 0.10, FilterType::Lp, 0.26,  0.00, 0.84, 0, 35),
+        ("CLUB SNARE",  VoiceMode::Synth, SynthAlgo::Snare,      2.0, 0.36, 0.92, 0.16, FilterType::Lp, 0.30, -0.04, 0.86, 0, 38),
+        ("HOUSE CLAP",  VoiceMode::Synth, SynthAlgo::Clap,       1.5, 0.48, 0.90, 0.20, FilterType::Lp, 0.26,  0.08, 0.86, 0, 39),
+        ("707 RIM",     VoiceMode::Synth, SynthAlgo::Rim,        3.0, 0.24, 0.94, 0.22, FilterType::Lp, 0.20, -0.20, 0.82, 0, 37),
+        ("ACID TOM L",  VoiceMode::Synth, SynthAlgo::Tom,       -4.0, 0.44, 0.86, 0.24, FilterType::Lp, 0.26, -0.28, 0.82, 0, 41),
+        ("ACID TOM M",  VoiceMode::Synth, SynthAlgo::Tom,        1.0, 0.40, 0.88, 0.24, FilterType::Lp, 0.24,  0.06, 0.82, 0, 45),
+        ("ACID TOM H",  VoiceMode::Synth, SynthAlgo::Tom,        6.0, 0.36, 0.90, 0.26, FilterType::Lp, 0.22,  0.30, 0.80, 0, 48),
+        ("SHAKER CH",   VoiceMode::Synth, SynthAlgo::ClosedHat,  3.0, 0.16, 0.32, 0.14, FilterType::Hp, 0.14, -0.24, 0.78, 1, 42),
+        ("OFFBEAT OH",  VoiceMode::Synth, SynthAlgo::OpenHat,    2.0, 0.52, 0.28, 0.16, FilterType::Hp, 0.16, -0.16, 0.80, 1, 46),
+        ("COWBELL FM",  VoiceMode::Synth, SynthAlgo::PercFm,     5.0, 0.30, 0.88, 0.30, FilterType::Lp, 0.30,  0.24, 0.80, 2, 49),
+        ("CHORD STAB",  VoiceMode::Synth, SynthAlgo::PercFm,    12.0, 0.46, 0.84, 0.34, FilterType::Lp, 0.28, -0.28, 0.78, 2, 51),
+    ];
+    build_kit_from_defs("06_Acid_House_Club_Kit", &defs)
+}
+
+const FACTORY_KIT_NAMES: [&str; 6] = [
+    "01_Analog_Synth_Kit",
+    "02_Hybrid_Electro_Kit",
+    "03_Deep_Techno_909_Kit",
+    "04_LoFi_Tape_Dust_Kit",
+    "05_IDM_FM_Glitch_Kit",
+    "06_Acid_House_Club_Kit",
+];
+
+/// Ensures the user kits directory and all 6 default factory kits exist on disk.
 pub fn ensure_factory_kits(app_data_dir: &Path) -> Result<PathBuf, String> {
     let dir = kits_directory(app_data_dir);
     fs::create_dir_all(&dir).map_err(|e| format!("Failed to create kits dir: {}", e))?;
 
-    let f1 = dir.join("01_Analog_Synth_Kit.kit.json");
-    if !f1.exists() {
-        let json = serde_json::to_string_pretty(&build_factory_analog_kit())
-            .map_err(|e| e.to_string())?;
-        let _ = fs::write(&f1, json);
-    }
+    let factory_kits = [
+        build_factory_analog_kit(),
+        build_factory_electro_kit(),
+        build_factory_techno_kit(),
+        build_factory_lofi_kit(),
+        build_factory_idm_glitch_kit(),
+        build_factory_acid_house_kit(),
+    ];
 
-    let f2 = dir.join("02_Hybrid_Electro_Kit.kit.json");
-    if !f2.exists() {
-        let json = serde_json::to_string_pretty(&build_factory_electro_kit())
-            .map_err(|e| e.to_string())?;
-        let _ = fs::write(&f2, json);
+    for kit in &factory_kits {
+        let path = dir.join(format!("{}.kit.json", kit.name));
+        if !path.exists() {
+            let json = serde_json::to_string_pretty(kit).map_err(|e| e.to_string())?;
+            let _ = fs::write(&path, json);
+        }
     }
 
     Ok(dir)
@@ -241,8 +442,7 @@ pub fn list_user_kits(app_data_dir: &Path) -> Result<Vec<KitListItem>, String> {
             continue;
         }
         let display_name = fname.trim_end_matches(".kit.json").to_string();
-        let is_factory = display_name == "01_Analog_Synth_Kit"
-            || display_name == "02_Hybrid_Electro_Kit";
+        let is_factory = FACTORY_KIT_NAMES.contains(&display_name.as_str());
         items.push(KitListItem {
             name: display_name,
             path: path.to_string_lossy().to_string(),

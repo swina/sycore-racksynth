@@ -1,4 +1,6 @@
-use crate::kit_manager::{build_factory_analog_kit, CcTargetParam, PatternJson, StepCellJson};
+use crate::kit_manager::{
+    build_factory_analog_kit, AppSettings, CcTargetParam, PatternJson, StepCellJson,
+};
 use crate::midi_sync::MidiOutEvent;
 use crate::voice_engine::{
     HybridTrackVoice, MasterBrickwallLimiter, SampleBuffer, TrackDspParams, TRACK_COUNT,
@@ -111,6 +113,7 @@ pub enum AudioCommand {
     SetSwing(f32),
     SetMasterVolume(f32),
     SetSyncMode(SyncMode),
+    SetSlavePlayPattern(bool),
 
     // External MIDI Slave Clock
     ExternalClockTick { estimated_bpm: f32 },
@@ -193,6 +196,7 @@ pub struct AudioHardwareInfo {
     pub available_devices: Vec<String>,
     pub sample_rate: u32,
     pub buffer_size: u32,
+    pub requested_buffer_size: u32,
     pub channels: u16,
     pub estimated_latency_ms: f32,
 }
@@ -226,6 +230,7 @@ struct EngineShadowState {
     swing: f32,
     master_volume: f32,
     sync_mode: SyncMode,
+    slave_play_pattern: bool,
     current_pattern: usize,
     track_params: [TrackDspParams; TRACK_COUNT],
     track_samples: [Option<Arc<SampleBuffer>>; TRACK_COUNT],
@@ -264,6 +269,7 @@ impl EngineShadowState {
             swing: 0.54,
             master_volume: 0.82,
             sync_mode: SyncMode::Internal,
+            slave_play_pattern: true,
             current_pattern: 0,
             track_params,
             track_samples: std::array::from_fn(|_| None),
@@ -283,6 +289,7 @@ struct SequencerDsp {
     playing: bool,
     recording: bool,
     sync_mode: SyncMode,
+    slave_play_pattern: bool,
     bpm: f32,
     swing: f32, // 0.50 (straight) .. 0.75 (heavy triplet swing)
     master_volume: f32,
@@ -329,6 +336,7 @@ impl SequencerDsp {
             playing: false,
             recording: false,
             sync_mode: shadow.sync_mode,
+            slave_play_pattern: shadow.slave_play_pattern,
             bpm: shadow.bpm,
             swing: shadow.swing,
             master_volume: shadow.master_volume,
@@ -495,20 +503,33 @@ impl SequencerDsp {
                 self.ext_has_pending_step = false;
                 if mode == SyncMode::Internal {
                     self.clock_locked = false;
+                } else if !self.slave_play_pattern {
+                    self.playing = false;
+                }
+            }
+            AudioCommand::SetSlavePlayPattern(enabled) => {
+                self.slave_play_pattern = enabled;
+                if self.sync_mode == SyncMode::External && !enabled {
+                    self.playing = false;
+                    self.ext_has_pending_step = false;
                 }
             }
             AudioCommand::ExternalStart => {
                 if self.sync_mode == SyncMode::External {
-                    self.playing = true;
                     self.master_step = 0;
                     self.track_steps = [0; TRACK_COUNT];
                     self.ext_tick_count = 0;
                     self.ext_has_pending_step = false;
-                    self.fire_current_step(midi_out_tx);
+                    if self.slave_play_pattern {
+                        self.playing = true;
+                        self.fire_current_step(midi_out_tx);
+                    } else {
+                        self.playing = false;
+                    }
                 }
             }
             AudioCommand::ExternalContinue => {
-                if self.sync_mode == SyncMode::External {
+                if self.sync_mode == SyncMode::External && self.slave_play_pattern {
                     self.playing = true;
                 }
             }
@@ -523,7 +544,7 @@ impl SequencerDsp {
                     self.bpm = estimated_bpm.clamp(40.0, 240.0);
                     self.ext_samples_since_tick = 0;
                     self.clock_locked = true;
-                    if self.playing {
+                    if self.playing && self.slave_play_pattern {
                         // 24 PPQN -> 6 MIDI Clock ticks per 16th-note step
                         self.ext_tick_count = (self.ext_tick_count + 1) % 6;
                         if self.ext_tick_count == 0 {
@@ -784,6 +805,7 @@ impl AudioEngine {
         midi_out_tx: Sender<MidiOutEvent>,
         rx_led: Arc<AtomicBool>,
         tx_led: Arc<AtomicBool>,
+        initial_settings: &AppSettings,
     ) -> Self {
         let (telemetry_tx, telemetry_rx) = bounded::<TelemetryFrame>(4);
         let (garbage_tx, garbage_rx) = bounded::<Arc<SampleBuffer>>(64);
@@ -816,6 +838,14 @@ impl AudioEngine {
             .cloned()
             .unwrap_or_else(|| format!("{:?}", cpal::default_host().id()));
 
+        let mut shadow = EngineShadowState::new();
+        shadow.sync_mode = if initial_settings.sync_mode.eq_ignore_ascii_case("EXTERNAL") {
+            SyncMode::External
+        } else {
+            SyncMode::Internal
+        };
+        shadow.slave_play_pattern = initial_settings.slave_play_pattern;
+
         let mut engine = Self {
             cmd_tx,
             cmd_rx,
@@ -824,7 +854,7 @@ impl AudioEngine {
             telemetry_tx,
             telemetry_channel,
             atomics,
-            shadow: EngineShadowState::new(),
+            shadow,
             _stream: None,
             info: AudioHardwareInfo {
                 driver: default_driver.clone(),
@@ -833,13 +863,21 @@ impl AudioEngine {
                 available_devices: vec![],
                 sample_rate: 48000,
                 buffer_size: 256,
+                requested_buffer_size: initial_settings.buffer_size.unwrap_or(0),
                 channels: 2,
                 estimated_latency_ms: 5.33,
             },
         };
 
-        if let Err(err) = engine.configure_hardware(Some(default_driver), None, None, None) {
-            eprintln!("[HYBRID-12 cpal] default audio output unavailable at startup: {}", err);
+        let target_driver = initial_settings.driver.clone().or(Some(default_driver));
+        if let Err(err) = engine.configure_hardware(
+            target_driver,
+            initial_settings.device_name.clone(),
+            initial_settings.buffer_size,
+            initial_settings.sample_rate,
+        ) {
+            eprintln!("[HYBRID-12 cpal] saved audio config failed ({}), falling back to default", err);
+            let _ = engine.configure_hardware(None, None, None, None);
         }
 
         engine
@@ -866,6 +904,7 @@ impl AudioEngine {
             AudioCommand::SetSwing(s) => self.shadow.swing = s.clamp(0.50, 0.75),
             AudioCommand::SetMasterVolume(v) => self.shadow.master_volume = v.clamp(0.0, 1.2),
             AudioCommand::SetSyncMode(m) => self.shadow.sync_mode = *m,
+            AudioCommand::SetSlavePlayPattern(v) => self.shadow.slave_play_pattern = *v,
             AudioCommand::SelectPattern { slot, .. } if *slot < PATTERN_SLOTS => {
                 self.shadow.current_pattern = *slot;
             }
@@ -1003,6 +1042,7 @@ impl AudioEngine {
             available_devices,
             sample_rate: actual_sr,
             buffer_size: actual_buf,
+            requested_buffer_size: req_buf,
             channels,
             estimated_latency_ms:
                 ((actual_buf as f32 / actual_sr as f32) * 1000.0 * 100.0).round() / 100.0,
