@@ -55,10 +55,34 @@ pub struct MultiSetup {
 
 pub const FACTORY_BANK_ID: &str = "00_Factory_Bank";
 
+pub const DEFAULT_CATEGORIES: &[&str] = &[
+    "Pad",
+    "Lead",
+    "Bass",
+    "Keys",
+    "Electric Piano",
+    "Piano",
+    "Pluck",
+    "Drone",
+    "Arp/Seq",
+    "Brass",
+    "Choir",
+    "Strings",
+    "FX/Atmos",
+    "Metallic",
+    "Organ",
+    "Guitar",
+    "Drum/Perc",
+    "E4B",
+    "User",
+];
+
 pub struct BankManager {
     pub presets_dir: PathBuf,
     pub banks_dir: PathBuf,
     pub multis_dir: PathBuf,
+    pub categories_path: PathBuf,
+    pub categories: Vec<String>,
     pub active_bank_id: String,
     pub factory_presets: Vec<ChannelProgram>,
 }
@@ -123,10 +147,27 @@ impl BankManager {
             }
         }
 
+        let categories_path = base_dir.join("categories.json");
+        let mut categories: Vec<String> = fs::read_to_string(&categories_path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| DEFAULT_CATEGORIES.iter().map(|s| s.to_string()).collect());
+        if !categories.iter().any(|c| c.eq_ignore_ascii_case("User")) {
+            categories.push("User".to_string());
+        }
+        if !categories_path.exists() {
+            if let Ok(json) = serde_json::to_string_pretty(&categories) {
+                let _ = fs::write(&categories_path, json);
+            }
+        }
+
         Self {
             presets_dir,
             banks_dir,
             multis_dir,
+            categories_path,
+            categories,
             active_bank_id: FACTORY_BANK_ID.to_string(),
             factory_presets,
         }
@@ -341,7 +382,97 @@ impl BankManager {
             return Err("No valid presets selected".to_string());
         }
         self.write_bank(&bank)?;
+        if !self.categories.iter().any(|c| c.eq_ignore_ascii_case(trimmed)) {
+            self.categories.push(trimmed.to_string());
+            let _ = self.save_categories();
+        }
         Ok(updated)
+    }
+
+    fn save_categories(&self) -> Result<(), String> {
+        let json = serde_json::to_string_pretty(&self.categories)
+            .map_err(|e| format!("Failed to serialize categories: {}", e))?;
+        fs::write(&self.categories_path, json)
+            .map_err(|e| format!("Failed to write categories: {}", e))?;
+        Ok(())
+    }
+
+    pub fn list_categories(&self) -> Vec<String> {
+        self.categories.clone()
+    }
+
+    pub fn add_category(&mut self, name: &str) -> Result<(), String> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err("Category name cannot be empty".to_string());
+        }
+        if self.categories.iter().any(|c| c.eq_ignore_ascii_case(trimmed)) {
+            return Err(format!("Category '{}' already exists", trimmed));
+        }
+        self.categories.push(trimmed.to_string());
+        self.save_categories()?;
+        Ok(())
+    }
+
+    fn rewrite_category_across_all_banks(&self, old_name: &str, new_name: &str) -> usize {
+        let mut touched = 0usize;
+        for info in self.list_banks() {
+            if let Ok(mut bank) = self.read_bank_by_id(&info.id) {
+                let mut changed = false;
+                for preset in &mut bank.presets {
+                    if preset.category.eq_ignore_ascii_case(old_name) {
+                        preset.category = new_name.to_string();
+                        touched += 1;
+                        changed = true;
+                    }
+                }
+                if changed {
+                    let _ = self.write_bank(&bank);
+                }
+            }
+        }
+        touched
+    }
+
+    pub fn rename_category(&mut self, old_name: &str, new_name: &str) -> Result<usize, String> {
+        let old_t = old_name.trim();
+        let new_t = new_name.trim();
+        if old_t.is_empty() || new_t.is_empty() {
+            return Err("Category name cannot be empty".to_string());
+        }
+        if old_t.eq_ignore_ascii_case("User") {
+            return Err("Default 'User' category cannot be renamed".to_string());
+        }
+        if !old_t.eq_ignore_ascii_case(new_t)
+            && self.categories.iter().any(|c| c.eq_ignore_ascii_case(new_t))
+        {
+            return Err(format!("Category '{}' already exists", new_t));
+        }
+        if let Some(slot) = self
+            .categories
+            .iter_mut()
+            .find(|c| c.eq_ignore_ascii_case(old_t))
+        {
+            *slot = new_t.to_string();
+        } else {
+            self.categories.push(new_t.to_string());
+        }
+        self.save_categories()?;
+        Ok(self.rewrite_category_across_all_banks(old_t, new_t))
+    }
+
+    pub fn delete_category(&mut self, name: &str) -> Result<usize, String> {
+        let trimmed = name.trim();
+        if trimmed.eq_ignore_ascii_case("User") {
+            return Err("Default 'User' category cannot be deleted".to_string());
+        }
+        let before = self.categories.len();
+        self.categories.retain(|c| !c.eq_ignore_ascii_case(trimmed));
+        if self.categories.len() == before {
+            return Err(format!("Category '{}' not found", trimmed));
+        }
+        self.save_categories()?;
+        Ok(self.rewrite_category_across_all_banks(trimmed, "User"))
     }
 
     /// Merges one or more ChannelPrograms (e.g., from an .E4B bank or another .x3bank.json) into `target_bank_id`.

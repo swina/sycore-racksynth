@@ -1287,7 +1287,7 @@ select:focus, input:focus { border-color: var(--amber); }
 .bank-inline-box { display: none; align-items: center; gap: 6px; padding-top: 6px; border-top: 1px solid #1d2632; }
 .bank-inline-box.open { display: flex; }
 .bank-inline-box input { flex: 1; }
-.bank-tools-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 8px; }
+.bank-tools-grid { display: grid; grid-template-columns: 1fr 1.2fr; gap: 8px; }
 .bank-filter-bar, .bank-bulk-bar {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   padding: 7px 9px; background: #090d12; border: 1px solid #222c38; border-radius: 3px;
@@ -1300,6 +1300,28 @@ select:focus, input:focus { border-color: var(--amber); }
   font-size: 9px; padding: 1px 6px; border: 1px solid #2b3848; border-radius: 2px;
   color: var(--cyan); background: rgba(56,189,248,0.08); flex-shrink: 0;
 }
+.cat-mgr-box {
+  display: none; flex-direction: column; gap: 7px; padding-top: 8px;
+  border-top: 1px solid #223041;
+}
+.cat-mgr-box.open { display: flex; }
+.cat-mgr-add-row { display: flex; align-items: center; gap: 6px; }
+.cat-mgr-add-row input { flex: 1; font-family: var(--font-mono); font-size: 11px; }
+.cat-mgr-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px;
+  max-height: 150px; overflow-y: auto; padding: 4px;
+  background: #06090d; border: 1px solid #1d2633; border-radius: 2px;
+}
+.cat-mgr-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 5px;
+  padding: 4px 6px; background: #0c1118; border: 1px solid #202b3a; border-radius: 2px;
+  font-family: var(--font-mono); font-size: 10px; min-width: 0;
+}
+.cat-mgr-item-name { color: var(--text-0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.cat-mgr-item-cnt { color: var(--text-2); font-size: 9px; flex-shrink: 0; }
+.cat-mgr-item input { flex: 1; min-width: 0; padding: 1px 4px; font-size: 10px; font-family: var(--font-mono); }
+.cat-mgr-btns { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
+.cat-mgr-btns .hw-btn { padding: 1px 5px; font-size: 9px; }
 .e4b-sel-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-family: var(--font-mono); font-size: 10px; color: var(--text-1); }
 .e4b-merge-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px 11px; background: #0a0f14; border: 1px solid var(--phosphor-dim); border-radius: 3px; }
 .e4b-merge-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -2546,6 +2568,7 @@ select:focus, input:focus { border-color: var(--amber); }
         <div class="bank-bar-top">
           <select id="sel-active-bank"></select>
           <button id="btn-bank-new" class="hw-btn phosphor">+ NEW BANK</button>
+          <button id="btn-bank-cat-mgr" class="hw-btn">CATEGORIES</button>
           <button id="btn-bank-import" class="hw-btn">IMPORT BANK</button>
           <button id="btn-bank-merge-json" class="hw-btn">MERGE .JSON</button>
           <button id="btn-bank-export" class="hw-btn active">EXPORT BANK</button>
@@ -2560,6 +2583,15 @@ select:focus, input:focus { border-color: var(--amber); }
           <span id="lbl-bank-del-confirm" class="mono" style="font-size:10px;color:#fca5a5;flex:1;">Delete selected bank?</span>
           <button id="btn-bank-del-ok" class="hw-btn danger">CONFIRM DELETE</button>
           <button id="btn-bank-del-cancel" class="hw-btn">CANCEL</button>
+        </div>
+        <div id="bank-cat-mgr-box" class="cat-mgr-box">
+          <div class="cat-mgr-add-row">
+            <span class="silk-lbl" style="text-align:left;white-space:nowrap;">CATEGORY MANAGER</span>
+            <input id="inp-cat-new" type="text" placeholder="New category name (e.g. Synthwave, Ethnic, Vox)..." autocomplete="off" />
+            <button id="btn-cat-add" class="hw-btn phosphor" style="padding:3px 9px;">+ ADD</button>
+            <button id="btn-cat-mgr-close" class="hw-btn" style="padding:3px 8px;">DONE</button>
+          </div>
+          <div id="bank-cat-mgr-list" class="cat-mgr-grid"></div>
         </div>
         <label class="mono" style="font-size:10px;display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text-1);">
           <input id="chk-bank-collect" type="checkbox" checked />
@@ -2582,8 +2614,8 @@ select:focus, input:focus { border-color: var(--amber); }
           <select id="sel-bank-cat-filter" title="Filter presets by Category"></select>
         </div>
         <div class="bank-bulk-bar">
-          <button id="btn-bank-sel-vis" class="hw-btn" style="padding:3px 7px;">SEL VISIBLE</button>
-          <button id="btn-bank-sel-none" class="hw-btn" style="padding:3px 7px;">NONE</button>
+          <button id="btn-bank-sel-vis" class="hw-btn" title="Select all presets matching the current filter" style="padding:3px 7px;">SELECT ALL</button>
+          <button id="btn-bank-sel-none" class="hw-btn" title="Deselect all presets" style="padding:3px 7px;">DESELECT ALL</button>
           <select id="sel-bank-assign-cat" title="Category to assign to selected presets"></select>
           <button id="btn-bank-assign-cat" class="hw-btn active" style="padding:3px 9px;" disabled>ASSIGN CAT</button>
         </div>
@@ -3093,6 +3125,7 @@ select:focus, input:focus { border-color: var(--amber); }
       banks: [{ id: factoryBankId, name: 'Factory Bank', preset_count: factory.length, file_path: 'memory://00_Factory_Bank.x3bank.json', is_factory: true }],
       active_bank_id: factoryBankId,
       presets: factory.map((p, idx) => ({ index: idx, name: p.name, category: p.category, file_path: `bank://${factoryBankId}/${idx}`, is_factory: true, zone_count: p.zones.length })),
+      categories: loadPreviewCategories(),
       macro_ccs: Array.from({ length: 16 }, (_, i) => 20 + i),
       macro_values: [0.35, 0.55, 0.25, 0.4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       bpm: 120,
@@ -4360,6 +4393,7 @@ select:focus, input:focus { border-color: var(--amber); }
       .replace(/"/g, '&quot;');
   }
 
+  const PREVIEW_CATS_KEY = 'sycore_z16_categories_v1';
   const BANK_ASSIGN_CATEGORIES = [
     'Pad', 'Lead', 'Bass', 'Keys', 'Electric Piano', 'Piano',
     'Pluck', 'Drone', 'Arp/Seq', 'Brass', 'Choir', 'Strings',
@@ -4370,6 +4404,196 @@ select:focus, input:focus { border-color: var(--amber); }
   let bankSelectedIndices = new Set();
   let bankLastVisibleIndices = [];
   let bankLastClickedIdx = null;
+  let editingCategoryName = null;
+
+  function loadPreviewCategories() {
+    try {
+      const raw = localStorage.getItem(PREVIEW_CATS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length) {
+          if (!parsed.some((c) => c.toLowerCase() === 'user')) parsed.push('User');
+          return parsed;
+        }
+      }
+    } catch (_) {}
+    return [...BANK_ASSIGN_CATEGORIES];
+  }
+
+  function savePreviewCategories(cats) {
+    try { localStorage.setItem(PREVIEW_CATS_KEY, JSON.stringify(cats)); } catch (_) {}
+  }
+
+  function getManagedCategories() {
+    const base = (rackState && Array.isArray(rackState.categories) && rackState.categories.length)
+      ? rackState.categories
+      : BANK_ASSIGN_CATEGORIES;
+    const seen = new Set();
+    const out = [];
+    const pushUniq = (c) => {
+      const t = String(c || '').trim();
+      if (!t) return;
+      const k = t.toLowerCase();
+      if (!seen.has(k)) { seen.add(k); out.push(t); }
+    };
+    base.forEach(pushUniq);
+    if (rackState && Array.isArray(rackState.presets)) {
+      rackState.presets.forEach((p) => pushUniq(p.category || 'User'));
+    }
+    pushUniq('User');
+    return out;
+  }
+
+  function renderCategoryManager() {
+    const grid = document.getElementById('bank-cat-mgr-list');
+    if (!grid || !rackState) return;
+    const cats = getManagedCategories();
+    const counts = new Map();
+    for (const pr of rackState.presets) {
+      const k = ((pr.category || 'User').trim() || 'User').toLowerCase();
+      counts.set(k, (counts.get(k) || 0) + 1);
+    }
+
+    grid.innerHTML = cats.map((cat) => {
+      const cnt = counts.get(cat.toLowerCase()) || 0;
+      const isUser = cat.toLowerCase() === 'user';
+      if (editingCategoryName && editingCategoryName.toLowerCase() === cat.toLowerCase()) {
+        return `
+          <div class="cat-mgr-item">
+            <input type="text" class="cat-ren-inp" data-old-cat="${escapeHtml(cat)}" value="${escapeHtml(cat)}" />
+            <div class="cat-mgr-btns">
+              <button class="hw-btn phosphor" data-cat-ren-ok="${escapeHtml(cat)}">OK</button>
+              <button class="hw-btn" data-cat-ren-cancel="1">&times;</button>
+            </div>
+          </div>`;
+      }
+      return `
+        <div class="cat-mgr-item">
+          <span class="cat-mgr-item-name" title="${escapeHtml(cat)}">${escapeHtml(cat)}</span>
+          <span class="cat-mgr-item-cnt">(${cnt})</span>
+          <div class="cat-mgr-btns">
+            ${isUser ? '' : `<button class="hw-btn" data-cat-edit="${escapeHtml(cat)}" title="Rename category">&#9998;</button>`}
+            ${isUser ? '' : `<button class="hw-btn danger" data-cat-del="${escapeHtml(cat)}" title="Delete category (moves presets to User)">&times;</button>`}
+          </div>
+        </div>`;
+    }).join('');
+
+    const renInp = grid.querySelector('.cat-ren-inp');
+    if (renInp) {
+      renInp.focus();
+      renInp.select();
+      renInp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') doRenameCategory(renInp.dataset.oldCat, renInp.value);
+        if (e.key === 'Escape') { editingCategoryName = null; renderCategoryManager(); }
+      });
+    }
+    grid.querySelectorAll('button[data-cat-ren-ok]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const inp = grid.querySelector('.cat-ren-inp');
+        doRenameCategory(b.dataset.catRenOk, inp ? inp.value : '');
+      });
+    });
+    grid.querySelectorAll('button[data-cat-ren-cancel]').forEach((b) => {
+      b.addEventListener('click', () => { editingCategoryName = null; renderCategoryManager(); });
+    });
+    grid.querySelectorAll('button[data-cat-edit]').forEach((b) => {
+      b.addEventListener('click', () => { editingCategoryName = b.dataset.catEdit; renderCategoryManager(); });
+    });
+    grid.querySelectorAll('button[data-cat-del]').forEach((b) => {
+      b.addEventListener('click', () => doDeleteCategory(b.dataset.catDel));
+    });
+  }
+
+  async function doAddCategory() {
+    const inp = document.getElementById('inp-cat-new');
+    const name = (inp.value || '').trim();
+    if (!name) { showToast('Enter a category name', true); return; }
+    if (IS_TAURI) {
+      try {
+        rackState = await invoke('bank_category_add', { name });
+        inp.value = '';
+        renderBankManagerModal();
+        showToast(`Added category "${name}"`);
+      } catch (err) { showToast(String(err), true); }
+    } else {
+      const cats = getManagedCategories();
+      if (cats.some((c) => c.toLowerCase() === name.toLowerCase())) {
+        showToast(`Category "${name}" already exists`, true);
+        return;
+      }
+      cats.push(name);
+      rackState.categories = cats;
+      savePreviewCategories(cats);
+      inp.value = '';
+      renderBankManagerModal();
+      showToast(`Added category "${name}"`);
+    }
+  }
+
+  async function doRenameCategory(oldName, newName) {
+    const trimmed = (newName || '').trim();
+    editingCategoryName = null;
+    if (!trimmed || trimmed.toLowerCase() === oldName.toLowerCase()) {
+      renderCategoryManager();
+      return;
+    }
+    if (IS_TAURI) {
+      try {
+        rackState = await invoke('bank_category_rename', { oldName, newName: trimmed });
+        if (bankFilterCat.toLowerCase() === oldName.toLowerCase()) bankFilterCat = trimmed;
+        renderBankManagerModal();
+        syncMainPanel();
+        showToast(`Renamed "${oldName}" -> "${trimmed}"`);
+      } catch (err) { showToast(String(err), true); renderCategoryManager(); }
+    } else {
+      const cats = getManagedCategories();
+      if (cats.some((c) => c.toLowerCase() === trimmed.toLowerCase())) {
+        showToast(`Category "${trimmed}" already exists`, true);
+        renderCategoryManager();
+        return;
+      }
+      const next = cats.map((c) => (c.toLowerCase() === oldName.toLowerCase() ? trimmed : c));
+      rackState.categories = next;
+      savePreviewCategories(next);
+      Object.values(previewBanks).forEach((b) => {
+        b.presets.forEach((p) => {
+          if ((p.category || '').toLowerCase() === oldName.toLowerCase()) p.category = trimmed;
+        });
+      });
+      syncPreviewBanksToRackState(rackState.active_bank_id);
+      if (bankFilterCat.toLowerCase() === oldName.toLowerCase()) bankFilterCat = trimmed;
+      renderBankManagerModal();
+      syncMainPanel();
+      showToast(`Renamed "${oldName}" -> "${trimmed}"`);
+    }
+  }
+
+  async function doDeleteCategory(name) {
+    if (name.toLowerCase() === 'user') return;
+    if (IS_TAURI) {
+      try {
+        rackState = await invoke('bank_category_delete', { name });
+        if (bankFilterCat.toLowerCase() === name.toLowerCase()) bankFilterCat = '__all__';
+        renderBankManagerModal();
+        syncMainPanel();
+        showToast(`Deleted category "${name}" (presets moved to User)`);
+      } catch (err) { showToast(String(err), true); }
+    } else {
+      const next = getManagedCategories().filter((c) => c.toLowerCase() !== name.toLowerCase());
+      rackState.categories = next;
+      savePreviewCategories(next);
+      Object.values(previewBanks).forEach((b) => {
+        b.presets.forEach((p) => {
+          if ((p.category || '').toLowerCase() === name.toLowerCase()) p.category = 'User';
+        });
+      });
+      syncPreviewBanksToRackState(rackState.active_bank_id);
+      if (bankFilterCat.toLowerCase() === name.toLowerCase()) bankFilterCat = '__all__';
+      renderBankManagerModal();
+      syncMainPanel();
+      showToast(`Deleted category "${name}" (presets moved to User)`);
+    }
+  }
 
   function updateBankSelectionBar() {
     const count = bankSelectedIndices.size;
@@ -4433,12 +4657,17 @@ select:focus, input:focus { border-color: var(--amber); }
     }
     catFilterSel.value = bankFilterCat;
 
-    // Populate Assign Category selector once (or preserve selection)
+    // Populate Assign Category selector from managed categories (preserving selection)
+    const managedCats = getManagedCategories();
     const assignSel = document.getElementById('sel-bank-assign-cat');
-    if (!assignSel.options.length) {
-      assignSel.innerHTML = BANK_ASSIGN_CATEGORIES
-        .map((c) => `<option value="${escapeHtml(c)}">Set: ${escapeHtml(c)}</option>`)
-        .join('');
+    const prevAssign = assignSel.value;
+    assignSel.innerHTML = managedCats
+      .map((c) => `<option value="${escapeHtml(c)}">Set: ${escapeHtml(c)}</option>`)
+      .join('');
+    if (prevAssign && managedCats.includes(prevAssign)) assignSel.value = prevAssign;
+
+    if (document.getElementById('bank-cat-mgr-box').classList.contains('open')) {
+      renderCategoryManager();
     }
 
     // Apply Category Filter + Min-3-Char Search Filter
@@ -4570,6 +4799,9 @@ select:focus, input:focus { border-color: var(--amber); }
     loaderTargetCh = chIdx;
     document.getElementById('bank-new-bar').classList.remove('open');
     document.getElementById('bank-del-confirm-bar').classList.remove('open');
+    document.getElementById('bank-cat-mgr-box').classList.remove('open');
+    document.getElementById('btn-bank-cat-mgr').classList.remove('active');
+    editingCategoryName = null;
     bankSelectedIndices.clear();
     bankLastClickedIdx = null;
     renderBankManagerModal();
@@ -5328,7 +5560,8 @@ select:focus, input:focus { border-color: var(--amber); }
       renderBankManagerModal();
     });
     document.getElementById('btn-bank-sel-vis').addEventListener('click', () => {
-      bankLastVisibleIndices.forEach((idx) => bankSelectedIndices.add(idx));
+      bankSelectedIndices = new Set(bankLastVisibleIndices);
+      bankLastClickedIdx = null;
       renderBankManagerModal();
     });
     document.getElementById('btn-bank-sel-none').addEventListener('click', () => {
@@ -5365,8 +5598,32 @@ select:focus, input:focus { border-color: var(--amber); }
       }
     });
 
+    document.getElementById('btn-bank-cat-mgr').addEventListener('click', (e) => {
+      document.getElementById('bank-new-bar').classList.remove('open');
+      document.getElementById('bank-del-confirm-bar').classList.remove('open');
+      const box = document.getElementById('bank-cat-mgr-box');
+      const nowOpen = box.classList.toggle('open');
+      e.currentTarget.classList.toggle('active', nowOpen);
+      editingCategoryName = null;
+      if (nowOpen) {
+        renderCategoryManager();
+        document.getElementById('inp-cat-new').focus();
+      }
+    });
+    document.getElementById('btn-cat-mgr-close').addEventListener('click', () => {
+      document.getElementById('bank-cat-mgr-box').classList.remove('open');
+      document.getElementById('btn-bank-cat-mgr').classList.remove('active');
+      editingCategoryName = null;
+    });
+    document.getElementById('btn-cat-add').addEventListener('click', doAddCategory);
+    document.getElementById('inp-cat-new').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') doAddCategory();
+    });
+
     document.getElementById('btn-bank-new').addEventListener('click', () => {
       document.getElementById('bank-del-confirm-bar').classList.remove('open');
+      document.getElementById('bank-cat-mgr-box').classList.remove('open');
+      document.getElementById('btn-bank-cat-mgr').classList.remove('active');
       const box = document.getElementById('bank-new-bar');
       box.classList.toggle('open');
       if (box.classList.contains('open')) {

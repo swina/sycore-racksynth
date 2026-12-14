@@ -43,6 +43,7 @@ pub struct FullRackState {
     pub banks: Vec<BankInfo>,
     pub active_bank_id: String,
     pub presets: Vec<PresetSummary>,
+    pub categories: Vec<String>,
     pub macro_ccs: [u8; NUM_MACROS],
     pub macro_values: [f32; NUM_MACROS],
     pub bpm: f32,
@@ -67,9 +68,14 @@ fn snapshot_rack(state: &AppState) -> FullRackState {
         })
         .collect();
     let bus_config = state.audio.shadow_bus_cfg.lock().unwrap().clone();
-    let (banks, active_bank_id, presets) = {
+    let (banks, active_bank_id, presets, categories) = {
         let bm = state.bank.lock().unwrap();
-        (bm.list_banks(), bm.active_bank_id.clone(), bm.list_presets())
+        (
+            bm.list_banks(),
+            bm.active_bank_id.clone(),
+            bm.list_presets(),
+            bm.list_categories(),
+        )
     };
     let mut macro_ccs = [0u8; NUM_MACROS];
     let mut macro_values = [0.0f32; NUM_MACROS];
@@ -85,6 +91,7 @@ fn snapshot_rack(state: &AppState) -> FullRackState {
         banks,
         active_bank_id,
         presets,
+        categories,
         macro_ccs,
         macro_values,
         bpm,
@@ -773,6 +780,35 @@ fn bank_assign_category(
 }
 
 #[tauri::command]
+fn bank_category_add(state: State<'_, AppState>, name: String) -> Result<FullRackState, String> {
+    state.bank.lock().unwrap().add_category(&name)?;
+    Ok(snapshot_rack(&state))
+}
+
+#[tauri::command]
+fn bank_category_rename(
+    state: State<'_, AppState>,
+    old_name: String,
+    new_name: String,
+) -> Result<FullRackState, String> {
+    state
+        .bank
+        .lock()
+        .unwrap()
+        .rename_category(&old_name, &new_name)?;
+    Ok(snapshot_rack(&state))
+}
+
+#[tauri::command]
+fn bank_category_delete(
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<FullRackState, String> {
+    state.bank.lock().unwrap().delete_category(&name)?;
+    Ok(snapshot_rack(&state))
+}
+
+#[tauri::command]
 async fn bank_export_dialog(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1140,6 +1176,9 @@ pub fn run() {
             bank_save_channel_preset,
             bank_remove_preset,
             bank_assign_category,
+            bank_category_add,
+            bank_category_rename,
+            bank_category_delete,
             bank_export_dialog,
             bank_import_dialog,
             preset_load_to_channel,
