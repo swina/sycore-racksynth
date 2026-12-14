@@ -8,3 +8,23 @@ coverage/
 !.env.example
 src-tauri/target/
 
+# emu-x3-rust
+emu-x3-rust/build/
+emu-x3-rust/dist/
+emu-x3-rust/web/build/
+emu-x3-rust/web/dist/
+emu-x3-rust/src-tauri/target/
+
+# aether-swarm
+aether-swarm/build/
+aether-swarm/dist/
+aether-swarm/web/build/
+aether-swarm/web/dist/
+aether-swarm/src-tauri/target/
+
+# hybrid-12
+hybrid-12/build/
+hybrid-12/dist/
+hybrid-12/web/build/
+hybrid-12/web/dist/
+hybrid-12/src-tauri/target/
