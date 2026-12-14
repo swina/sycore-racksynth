@@ -1526,6 +1526,42 @@ select:focus, input:focus { border-color: var(--amber); }
 .midi-led-grid { display: grid; grid-template-columns: repeat(16, 1fr); gap: 4px; }
 .midi-ch-lamp { background: #07090d; border: 1px solid #202935; padding: 6px 2px; text-align: center; font-family: var(--font-mono); font-size: 9px; color: var(--text-2); }
 .midi-ch-lamp.on { border-color: var(--phosphor); color: var(--phosphor); background: rgba(20,241,178,0.15); }
+.midi-mon-wrap {
+  display: flex; flex-direction: column; gap: 6px; margin-top: 8px;
+  padding-top: 8px; border-top: 1px solid #202936; flex: 1; min-height: 0;
+}
+.midi-mon-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+}
+.midi-mon-controls { display: flex; align-items: center; gap: 6px; }
+.midi-mon-list {
+  flex: 1; min-height: 170px; max-height: 280px; overflow-y: auto;
+  background: #040608; border: 1px solid #232d3b; border-radius: 3px;
+  font-family: var(--font-mono); font-size: 10px;
+}
+.midi-mon-empty {
+  padding: 18px 12px; text-align: center; color: var(--text-2); font-size: 10px;
+}
+.midi-mon-row {
+  display: grid; grid-template-columns: 68px 38px 66px 68px 1fr; gap: 6px; align-items: center;
+  padding: 3px 8px; border-bottom: 1px solid #121821;
+}
+.midi-mon-row:nth-child(even) { background: rgba(255,255,255,0.018); }
+.midi-mon-ts { color: #5b697c; font-variant-numeric: tabular-nums; }
+.midi-mon-ch { color: var(--amber); font-weight: 700; }
+.midi-mon-hex { color: #8fa1b7; font-variant-numeric: tabular-nums; letter-spacing: 0.03em; }
+.midi-mon-det { color: var(--text-0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.midi-tag {
+  display: inline-block; text-align: center; padding: 1px 4px; border-radius: 2px;
+  font-size: 9px; font-weight: 700; letter-spacing: 0.04em;
+  border: 1px solid #2b3848; color: var(--text-1); background: #0b1017;
+}
+.midi-tag.pc { border-color: var(--phosphor); color: var(--phosphor); background: rgba(20,241,178,0.14); }
+.midi-tag.bank { border-color: var(--cyan); color: var(--cyan); background: rgba(56,189,248,0.12); }
+.midi-tag.cc { border-color: var(--amber); color: var(--amber-bright); background: rgba(255,159,28,0.12); }
+.midi-tag.note { border-color: #3d526b; color: #93c5fd; background: rgba(59,130,246,0.1); }
+.midi-tag.err { border-color: var(--red); color: #fda4af; background: rgba(244,63,94,0.14); }
+.midi-tag.sys { border-color: #475569; color: #cbd5e1; background: rgba(148,163,184,0.1); }
 
 /* INLINE MODALS */
 .modal-backdrop { position: fixed; inset: 0; background: rgba(4, 6, 9, 0.84); display: none; align-items: center; justify-content: center; z-index: 900; }
@@ -1548,6 +1584,16 @@ select:focus, input:focus { border-color: var(--amber); }
 .bank-inline-box { display: none; align-items: center; gap: 6px; padding-top: 6px; border-top: 1px solid #1d2632; }
 .bank-inline-box.open { display: flex; }
 .bank-inline-box input { flex: 1; }
+.bank-storage-row {
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  padding-top: 6px; border-top: 1px solid #1b2430;
+}
+.bank-data-dir {
+  flex: 1; min-width: 180px;
+  font-family: var(--font-mono); font-size: 10px; color: var(--phosphor);
+  background: #05070a; border: 1px solid #222d3b; border-radius: 2px;
+  padding: 3px 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .bank-tools-grid { display: grid; grid-template-columns: 1fr 1.2fr; gap: 8px; }
 .bank-filter-bar, .bank-bulk-bar {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
@@ -2633,9 +2679,25 @@ select:focus, input:focus { border-color: var(--amber); }
             </div>
             <div class="param-label" style="margin-top:6px;"><span>16-CHANNEL LIVE MIDI ACTIVITY MONITOR</span></div>
             <div id="midi-lamp-grid" class="midi-led-grid"></div>
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">
-              <span class="mono" style="font-size:10px;color:var(--text-1);">Supports Note On/Off, Pitch Bend, ModWheel CC1, Aftertouch, Sustain CC64, Program Change (PC) &amp; MIDI Clock (0xF8).</span>
-              <button id="btn-midi-panic" class="hw-btn danger">MIDI PANIC (ALL NOTES OFF)</button>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:8px;">
+              <span class="mono" style="font-size:10px;color:var(--text-1);">Supports Note On/Off, Pitch Bend, ModWheel CC1, Aftertouch, Sustain CC64, Bank Select (CC0/32), Program Change (PC) &amp; MIDI Clock.</span>
+              <button id="btn-midi-panic" class="hw-btn danger">MIDI PANIC</button>
+            </div>
+            <div class="midi-mon-wrap">
+              <div class="midi-mon-bar">
+                <span class="panel-title">LIVE MIDI MONITOR <b id="midi-mon-count" style="color:var(--phosphor);margin-left:6px;">0 EVENTS</b></span>
+                <div class="midi-mon-controls">
+                  <label class="mono" style="font-size:9px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:var(--text-1);">
+                    <input id="chk-midi-mon-notes" type="checkbox" checked />
+                    <span>NOTES</span>
+                  </label>
+                  <button id="btn-midi-mon-pause" class="hw-btn" style="padding:2px 8px;">PAUSE</button>
+                  <button id="btn-midi-mon-clear" class="hw-btn" style="padding:2px 8px;">CLEAR</button>
+                </div>
+              </div>
+              <div id="midi-mon-list" class="midi-mon-list">
+                <div class="midi-mon-empty">Waiting for incoming MIDI messages (PC, Bank Select CC#0/32, CC, Notes, Pitch Bend, Aftertouch)...</div>
+              </div>
             </div>
           </div>
 
@@ -2875,6 +2937,16 @@ select:focus, input:focus { border-color: var(--amber); }
           <input id="chk-bank-collect" type="checkbox" checked />
           <span>COLLECT / EXTRACT WAV SAMPLES INTO PORTABLE SUBFOLDER ON BANK EXPORT &amp; IMPORT</span>
         </label>
+        <div class="bank-storage-row">
+          <span class="silk-lbl" style="text-align:left;white-space:nowrap;">DATA FOLDER</span>
+          <code id="lbl-bank-data-dir" class="bank-data-dir" title="Current folder where banks, presets, multis and categories are saved">—</code>
+          <label class="mono" style="font-size:9px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:var(--text-1);white-space:nowrap;" title="Copy existing banks, presets, multis and categories into the new folder without overwriting">
+            <input id="chk-bank-copy-data" type="checkbox" checked />
+            <span>COPY DATA</span>
+          </label>
+          <button id="btn-bank-data-dir" class="hw-btn" style="padding:3px 8px;">CHANGE FOLDER</button>
+          <button id="btn-bank-data-reset" class="hw-btn" style="padding:3px 8px;display:none;" title="Restore default AppData storage location">DEFAULT</button>
+        </div>
       </div>
 
       <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;">
@@ -3184,6 +3256,10 @@ select:focus, input:focus { border-color: var(--amber); }
   let previewBanks = {};
   let activePresetIdx = Array(16).fill(0);
   let mainCategoryFilter = '__all__';
+  let lastPcRevision = 0;
+  let pcSyncInFlight = false;
+  let midiMonPaused = false;
+  const midiMonEntries = [];
 
   // ==================== WEB AUDIO FALLBACK PREVIEW ====================
   let webAudioCtx = null;
@@ -3405,6 +3481,8 @@ select:focus, input:focus { border-color: var(--amber); }
       active_bank_id: factoryBankId,
       presets: factory.map((p, idx) => ({ index: idx, name: p.name, category: p.category, file_path: `bank://${factoryBankId}/${idx}`, is_factory: true, zone_count: p.zones.length })),
       categories: loadPreviewCategories(),
+      data_dir: 'Browser Memory (Desktop build uses local folder)',
+      is_custom_data_dir: false,
       macro_ccs: Array.from({ length: 16 }, (_, i) => 20 + i),
       macro_values: [0.35, 0.55, 0.25, 0.4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       bpm: 120,
@@ -5222,6 +5300,17 @@ select:focus, input:focus { border-color: var(--amber); }
     delBtn.style.opacity = delBtn.disabled ? '0.42' : '1';
     document.getElementById('bank-del-confirm-bar').classList.remove('open');
 
+    const dataDirEl = document.getElementById('lbl-bank-data-dir');
+    if (dataDirEl) {
+      const dirText = rackState.data_dir || 'Default AppData';
+      dataDirEl.textContent = dirText;
+      dataDirEl.title = dirText;
+    }
+    const resetDirBtn = document.getElementById('btn-bank-data-reset');
+    if (resetDirBtn) {
+      resetDirBtn.style.display = rackState.is_custom_data_dir ? 'inline-block' : 'none';
+    }
+
     // Prune any selected indices outside current bank bounds
     const maxIdx = rackState.presets.length;
     for (const idx of [...bankSelectedIndices]) {
@@ -5622,6 +5711,83 @@ select:focus, input:focus { border-color: var(--amber); }
     }
   }
 
+  function formatMidiMonTime(d) {
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const pad3 = (n) => String(n).padStart(3, '0');
+    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}.${pad3(d.getMilliseconds())}`;
+  }
+
+  function midiTagClass(msgType) {
+    const t = (msgType || '').toUpperCase();
+    if (t.includes('ERR')) return 'err';
+    if (t.startsWith('PC')) return 'pc';
+    if (t.startsWith('BANK')) return 'bank';
+    if (t === 'CC' || t === 'LEARN') return 'cc';
+    if (t.startsWith('NOTE') || t === 'PB' || t === 'AT' || t === 'POLY AT') return 'note';
+    return 'sys';
+  }
+
+  function renderMidiMonitor() {
+    const list = document.getElementById('midi-mon-list');
+    const cnt = document.getElementById('midi-mon-count');
+    if (!list) return;
+    const showNotes = document.getElementById('chk-midi-mon-notes')?.checked ?? true;
+    const visible = showNotes
+      ? midiMonEntries
+      : midiMonEntries.filter((e) => e.msg_type !== 'NOTE ON' && e.msg_type !== 'NOTE OFF');
+    if (cnt) cnt.textContent = `${visible.length} EVENT${visible.length === 1 ? '' : 'S'}`;
+    if (!visible.length) {
+      list.innerHTML = '<div class="midi-mon-empty">Waiting for incoming MIDI messages (PC, Bank Select CC#0/32, CC, Notes, Pitch Bend, Aftertouch)...</div>';
+      return;
+    }
+    list.innerHTML = visible.map((ev) => {
+      const chStr = ev.channel > 0 ? `CH${String(ev.channel).padStart(2, '0')}` : 'SYS';
+      const cls = midiTagClass(ev.msg_type);
+      return `<div class="midi-mon-row">
+        <span class="midi-mon-ts">${escapeHtml(ev.ts)}</span>
+        <span class="midi-mon-ch">${chStr}</span>
+        <span class="midi-tag ${cls}">${escapeHtml(ev.msg_type)}</span>
+        <span class="midi-mon-hex">${escapeHtml(ev.raw_hex)}</span>
+        <span class="midi-mon-det" title="${escapeHtml(ev.detail)}">${escapeHtml(ev.detail)}</span>
+      </div>`;
+    }).join('');
+  }
+
+  function appendMidiMonitorEvents(events) {
+    if (midiMonPaused || !events || !events.length) return;
+    const now = formatMidiMonTime(new Date());
+    for (let i = 0; i < events.length; i++) {
+      midiMonEntries.unshift({ ...events[i], ts: now });
+    }
+    if (midiMonEntries.length > 150) midiMonEntries.length = 150;
+    renderMidiMonitor();
+  }
+
+  async function refreshStateAfterMidiPc(channelIndices) {
+    if (Array.isArray(channelIndices)) {
+      for (let i = 0; i < Math.min(16, channelIndices.length); i++) {
+        activePresetIdx[i] = channelIndices[i];
+      }
+    }
+    if (!IS_TAURI || pcSyncInFlight) return;
+    pcSyncInFlight = true;
+    try {
+      const prevName = rackState && rackState.channels[selectedCh]
+        ? rackState.channels[selectedCh].program.name
+        : '';
+      rackState = await invoke('get_full_state');
+      syncAllViewsFromChannel();
+      const newName = rackState.channels[selectedCh]
+        ? rackState.channels[selectedCh].program.name
+        : '';
+      if (newName && newName !== prevName) {
+        showToast(`MIDI PC -> CH ${selectedCh + 1}: ${newName}`);
+      }
+    } catch (_) {} finally {
+      pcSyncInFlight = false;
+    }
+  }
+
   function applyTelemetryFrame(f) {
     const cpuStr = `${f.cpu_percent.toFixed(1)}%`;
     const voxStr = `${f.active_voices}/${f.max_voices}`;
@@ -5636,6 +5802,15 @@ select:focus, input:focus { border-color: var(--amber); }
       document.getElementById('audio-ch-badge').textContent = `${f.active_channels} CH OUT`;
       document.getElementById('diag-ch').textContent = `${f.active_channels} CH`;
       if (activePage === 'routing') renderBusMatrix();
+    }
+
+    if (Array.isArray(f.midi_events) && f.midi_events.length) {
+      appendMidiMonitorEvents(f.midi_events);
+    }
+
+    if (typeof f.pc_revision === 'number' && f.pc_revision !== lastPcRevision && !pcSyncInFlight) {
+      lastPcRevision = f.pc_revision;
+      refreshStateAfterMidiPc(f.channel_preset_indices);
     }
 
     // Main OLED Meter (tracks Bus 0 MAIN 1/2 OR selected channel peak)
@@ -6105,6 +6280,16 @@ select:focus, input:focus { border-color: var(--amber); }
       if (IS_TAURI) invoke('midi_panic');
       showToast('MIDI PANIC sent');
     });
+    document.getElementById('btn-midi-mon-clear').addEventListener('click', () => {
+      midiMonEntries.length = 0;
+      renderMidiMonitor();
+    });
+    document.getElementById('btn-midi-mon-pause').addEventListener('click', (e) => {
+      midiMonPaused = !midiMonPaused;
+      e.target.textContent = midiMonPaused ? 'RESUME' : 'PAUSE';
+      e.target.classList.toggle('active', midiMonPaused);
+    });
+    document.getElementById('chk-midi-mon-notes').addEventListener('change', () => renderMidiMonitor());
 
     document.getElementById('sel-driver').addEventListener('change', async (e) => {
       if (!IS_TAURI) return;
@@ -6346,6 +6531,38 @@ select:focus, input:focus { border-color: var(--amber); }
         URL.revokeObjectURL(url);
         showToast(`Exported compact list "${b.name}" (${compact.length} presets)`);
       }
+    });
+
+    document.getElementById('btn-bank-data-dir').addEventListener('click', async () => {
+      if (!IS_TAURI) {
+        showToast('Custom data folder selection runs in the Tauri desktop build');
+        return;
+      }
+      const copyExisting = document.getElementById('chk-bank-copy-data').checked;
+      try {
+        const updated = await invoke('bank_set_data_dir_dialog', { copyExisting });
+        if (updated) {
+          rackState = updated;
+          bankSelectedIndices.clear();
+          bankLastClickedIdx = null;
+          renderBankManagerModal();
+          syncMainPanel();
+          showToast(`Data folder set to ${rackState.data_dir}`);
+        }
+      } catch (err) { showToast(String(err), true); }
+    });
+
+    document.getElementById('btn-bank-data-reset').addEventListener('click', async () => {
+      if (!IS_TAURI) return;
+      const copyExisting = document.getElementById('chk-bank-copy-data').checked;
+      try {
+        rackState = await invoke('bank_reset_data_dir', { copyExisting });
+        bankSelectedIndices.clear();
+        bankLastClickedIdx = null;
+        renderBankManagerModal();
+        syncMainPanel();
+        showToast(`Data folder restored to default: ${rackState.data_dir}`);
+      } catch (err) { showToast(String(err), true); }
     });
 
     const triggerBankImport = async (mergeIntoBankId) => {

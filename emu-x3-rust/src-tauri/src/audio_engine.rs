@@ -10,12 +10,22 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, HostId, SampleFormat, SampleRate, Stream, StreamConfig};
 use crossbeam_channel::{bounded, Receiver, Sender};
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicI32, AtomicU16, AtomicU32, AtomicU8, Ordering};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicI32, AtomicU16, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
 // ==================== SHARED LOCK-FREE TELEMETRY & MIDI MAP ====================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MidiLogEntry {
+    pub seq: u64,
+    pub channel: u8,
+    pub msg_type: String,
+    pub raw_hex: String,
+    pub detail: String,
+}
 
 pub struct SharedTelemetry {
     pub cpu_tenths: AtomicU32,
@@ -24,12 +34,16 @@ pub struct SharedTelemetry {
     pub active_hw_channels: AtomicU16,
     pub ch_peaks: [AtomicU32; NUM_CHANNELS],
     pub ch_activity: [AtomicU32; NUM_CHANNELS],
+    pub ch_preset_idx: [AtomicU32; NUM_CHANNELS],
+    pub pc_revision: AtomicU64,
     pub bus_peaks_l: [AtomicU32; NUM_STEREO_BUSES],
     pub bus_peaks_r: [AtomicU32; NUM_STEREO_BUSES],
     pub macro_values: [AtomicU32; NUM_MACROS],
     pub macro_activity: [AtomicU32; NUM_MACROS],
     pub macro_ccs: [AtomicU8; NUM_MACROS],
     pub learn_armed_macro: AtomicI32,
+    pub midi_seq: AtomicU64,
+    pub midi_log: Mutex<VecDeque<MidiLogEntry>>,
 }
 
 impl SharedTelemetry {
@@ -41,18 +55,39 @@ impl SharedTelemetry {
             active_hw_channels: AtomicU16::new(2),
             ch_peaks: std::array::from_fn(|_| AtomicU32::new(0)),
             ch_activity: std::array::from_fn(|_| AtomicU32::new(0)),
+            ch_preset_idx: std::array::from_fn(|i| AtomicU32::new(i as u32)),
+            pc_revision: AtomicU64::new(0),
             bus_peaks_l: std::array::from_fn(|_| AtomicU32::new(0)),
             bus_peaks_r: std::array::from_fn(|_| AtomicU32::new(0)),
             macro_values: std::array::from_fn(|_| AtomicU32::new(0)),
             macro_activity: std::array::from_fn(|_| AtomicU32::new(0)),
             macro_ccs: std::array::from_fn(|i| AtomicU8::new(20 + (i as u8))),
             learn_armed_macro: AtomicI32::new(-1),
+            midi_seq: AtomicU64::new(0),
+            midi_log: Mutex::new(VecDeque::with_capacity(64)),
+        }
+    }
+
+    pub fn push_midi_log(&self, channel: u8, msg_type: &str, raw_hex: String, detail: String) {
+        let seq = self.midi_seq.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Ok(mut q) = self.midi_log.lock() {
+            if q.len() >= 128 {
+                q.pop_front();
+            }
+            q.push_back(MidiLogEntry {
+                seq,
+                channel,
+                msg_type: msg_type.to_string(),
+                raw_hex,
+                detail,
+            });
         }
     }
 
     pub fn snapshot(&self) -> TelemetryFrame {
         let mut channel_peaks = [0.0f32; NUM_CHANNELS];
         let mut channel_activity = [0.0f32; NUM_CHANNELS];
+        let mut channel_preset_indices = [0u32; NUM_CHANNELS];
         for i in 0..NUM_CHANNELS {
             channel_peaks[i] = (self.ch_peaks[i].load(Ordering::Relaxed) as f32) / 10000.0;
             let act = self.ch_activity[i].load(Ordering::Relaxed);
@@ -60,6 +95,7 @@ impl SharedTelemetry {
             if act > 0 {
                 self.ch_activity[i].store(act.saturating_sub(1400), Ordering::Relaxed);
             }
+            channel_preset_indices[i] = self.ch_preset_idx[i].load(Ordering::Relaxed);
         }
         let mut bus_peaks_l = [0.0f32; NUM_STEREO_BUSES];
         let mut bus_peaks_r = [0.0f32; NUM_STEREO_BUSES];
@@ -79,6 +115,11 @@ impl SharedTelemetry {
             }
             macro_ccs[m] = self.macro_ccs[m].load(Ordering::Relaxed);
         }
+        let midi_events = if let Ok(mut q) = self.midi_log.lock() {
+            q.drain(..).collect()
+        } else {
+            Vec::new()
+        };
         let armed = self.learn_armed_macro.load(Ordering::Relaxed);
         TelemetryFrame {
             cpu_percent: (self.cpu_tenths.load(Ordering::Relaxed) as f32) / 10.0,
@@ -88,6 +129,8 @@ impl SharedTelemetry {
             active_channels: self.active_hw_channels.load(Ordering::Relaxed),
             channel_peaks,
             channel_activity,
+            channel_preset_indices,
+            pc_revision: self.pc_revision.load(Ordering::Relaxed),
             bus_peaks_l,
             bus_peaks_r,
             macro_values,
@@ -98,6 +141,7 @@ impl SharedTelemetry {
             } else {
                 None
             },
+            midi_events,
         }
     }
 }
@@ -111,12 +155,15 @@ pub struct TelemetryFrame {
     pub active_channels: u16,
     pub channel_peaks: [f32; NUM_CHANNELS],
     pub channel_activity: [f32; NUM_CHANNELS],
+    pub channel_preset_indices: [u32; NUM_CHANNELS],
+    pub pc_revision: u64,
     pub bus_peaks_l: [f32; NUM_STEREO_BUSES],
     pub bus_peaks_r: [f32; NUM_STEREO_BUSES],
     pub macro_values: [f32; NUM_MACROS],
     pub macro_activity: [f32; NUM_MACROS],
     pub macro_ccs: [u8; NUM_MACROS],
     pub learn_armed_macro: Option<u8>,
+    pub midi_events: Vec<MidiLogEntry>,
 }
 
 // ==================== MULTI-BUS & AUX FX CONFIG ====================

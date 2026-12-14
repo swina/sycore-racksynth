@@ -78,6 +78,7 @@ pub const DEFAULT_CATEGORIES: &[&str] = &[
 ];
 
 pub struct BankManager {
+    pub base_dir: PathBuf,
     pub presets_dir: PathBuf,
     pub banks_dir: PathBuf,
     pub multis_dir: PathBuf,
@@ -89,6 +90,7 @@ pub struct BankManager {
 
 impl BankManager {
     pub fn new(base_dir: PathBuf) -> Self {
+        let _ = fs::create_dir_all(&base_dir);
         let presets_dir = base_dir.join("presets");
         let banks_dir = base_dir.join("banks");
         let multis_dir = base_dir.join("multis");
@@ -163,6 +165,7 @@ impl BankManager {
         }
 
         Self {
+            base_dir,
             presets_dir,
             banks_dir,
             multis_dir,
@@ -171,6 +174,54 @@ impl BankManager {
             active_bank_id: FACTORY_BANK_ID.to_string(),
             factory_presets,
         }
+    }
+
+    pub fn switch_base_dir(
+        &mut self,
+        new_base_dir: PathBuf,
+        copy_existing: bool,
+    ) -> Result<(), String> {
+        if new_base_dir.as_os_str().is_empty() {
+            return Err("Storage directory path cannot be empty".to_string());
+        }
+        fs::create_dir_all(&new_base_dir).map_err(|e| {
+            format!(
+                "Failed to access storage folder '{}': {}",
+                new_base_dir.display(),
+                e
+            )
+        })?;
+
+        let same = match (fs::canonicalize(&self.base_dir), fs::canonicalize(&new_base_dir)) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => self.base_dir == new_base_dir,
+        };
+        if same {
+            return Ok(());
+        }
+
+        if copy_existing {
+            let skip_target = fs::canonicalize(&new_base_dir).unwrap_or_else(|_| new_base_dir.clone());
+            for sub in ["banks", "presets", "multis"] {
+                let src_sub = self.base_dir.join(sub);
+                if src_sub.is_dir() {
+                    let dst_sub = new_base_dir.join(sub);
+                    copy_dir_no_overwrite(&src_sub, &dst_sub, &skip_target)?;
+                }
+            }
+            let src_cats = self.base_dir.join("categories.json");
+            let dst_cats = new_base_dir.join("categories.json");
+            if src_cats.is_file() && !dst_cats.exists() {
+                let _ = fs::copy(&src_cats, &dst_cats);
+            }
+        }
+
+        let prev_active = self.active_bank_id.clone();
+        *self = BankManager::new(new_base_dir);
+        if self.bank_file_path(&prev_active).exists() {
+            self.active_bank_id = prev_active;
+        }
+        Ok(())
     }
 
     fn bank_file_path(&self, bank_id: &str) -> PathBuf {
@@ -657,6 +708,31 @@ impl BankManager {
             .collect()
     }
 
+    pub fn load_preset_by_pc(
+        &self,
+        bank_select: usize,
+        pc: usize,
+    ) -> Result<(usize, ChannelProgram), String> {
+        if let Ok(bank) = self.read_bank_by_id(&self.active_bank_id) {
+            if !bank.presets.is_empty() {
+                let requested = bank_select.saturating_mul(128).saturating_add(pc);
+                let idx = if requested < bank.presets.len() {
+                    requested
+                } else {
+                    pc % bank.presets.len()
+                };
+                let mut prog = bank.presets[idx].clone();
+                rehydrate_program_samples(&mut prog, &self.banks_dir);
+                return Ok((idx, prog));
+            }
+        }
+        if self.factory_presets.is_empty() {
+            return Err("No presets available in active bank".to_string());
+        }
+        let idx = pc % self.factory_presets.len();
+        Ok((idx, self.factory_presets[idx].clone()))
+    }
+
     pub fn load_preset_by_index(&self, pc_index: usize) -> Result<ChannelProgram, String> {
         if let Ok(bank) = self.read_bank_by_id(&self.active_bank_id) {
             if !bank.presets.is_empty() {
@@ -852,6 +928,38 @@ fn collect_zone_samples(prog: &mut ChannelProgram, target_json: &Path) -> Result
                 let _ = w.finalize();
                 z.sample_path = format!("{}_samples/{}", stem, fname);
             }
+        }
+    }
+    Ok(())
+}
+
+fn copy_dir_no_overwrite(src: &Path, dst: &Path, skip_dir: &Path) -> Result<(), String> {
+    if !src.is_dir() {
+        return Ok(());
+    }
+    fs::create_dir_all(dst)
+        .map_err(|e| format!("Failed to create '{}': {}", dst.display(), e))?;
+    let entries = fs::read_dir(src)
+        .map_err(|e| format!("Failed to read '{}': {}", src.display(), e))?;
+    for entry in entries.flatten() {
+        let src_path = entry.path();
+        if let Ok(canon) = fs::canonicalize(&src_path) {
+            if canon == skip_dir {
+                continue;
+            }
+        }
+        let dst_path = dst.join(entry.file_name());
+        if src_path.is_dir() {
+            copy_dir_no_overwrite(&src_path, &dst_path, skip_dir)?;
+        } else if src_path.is_file() && !dst_path.exists() {
+            fs::copy(&src_path, &dst_path).map_err(|e| {
+                format!(
+                    "Failed to copy '{}' to '{}': {}",
+                    src_path.display(),
+                    dst_path.display(),
+                    e
+                )
+            })?;
         }
     }
     Ok(())

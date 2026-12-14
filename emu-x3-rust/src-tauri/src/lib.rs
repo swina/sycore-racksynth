@@ -15,7 +15,7 @@ use e4b_importer::{parse_e4b_bank, E4bBankSummary, ParsedE4bBank};
 use midi_router::{MidiDeviceList, MidiRouter};
 use modulation_matrix::{EnvParams, LfoParams, ModMatrixSlot, NUM_MACROS};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -44,15 +44,55 @@ pub struct FullRackState {
     pub active_bank_id: String,
     pub presets: Vec<PresetSummary>,
     pub categories: Vec<String>,
+    pub data_dir: String,
+    pub is_custom_data_dir: bool,
     pub macro_ccs: [u8; NUM_MACROS],
     pub macro_values: [f32; NUM_MACROS],
     pub bpm: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct StorageConfig {
+    data_dir: Option<String>,
+}
+
+fn load_configured_data_dir(default_dir: &Path) -> PathBuf {
+    let cfg_path = default_dir.join("storage_config.json");
+    if let Ok(text) = std::fs::read_to_string(&cfg_path) {
+        if let Ok(cfg) = serde_json::from_str::<StorageConfig>(&text) {
+            if let Some(custom) = cfg.data_dir {
+                let trimmed = custom.trim();
+                if !trimmed.is_empty() {
+                    let p = PathBuf::from(trimmed);
+                    if std::fs::create_dir_all(&p).is_ok() {
+                        return p;
+                    }
+                }
+            }
+        }
+    }
+    default_dir.to_path_buf()
+}
+
+fn save_configured_data_dir(default_dir: &Path, custom_dir: Option<&Path>) -> Result<(), String> {
+    std::fs::create_dir_all(default_dir)
+        .map_err(|e| format!("Failed to prepare config directory: {}", e))?;
+    let cfg_path = default_dir.join("storage_config.json");
+    let cfg = StorageConfig {
+        data_dir: custom_dir.map(|p| p.to_string_lossy().to_string()),
+    };
+    let json = serde_json::to_string_pretty(&cfg)
+        .map_err(|e| format!("Failed to serialize storage config: {}", e))?;
+    std::fs::write(&cfg_path, json)
+        .map_err(|e| format!("Failed to save storage config: {}", e))?;
+    Ok(())
 }
 
 pub struct AppState {
     pub audio: Arc<AudioEngine>,
     pub midi: Arc<MidiRouter>,
     pub bank: Arc<Mutex<BankManager>>,
+    pub default_data_dir: PathBuf,
     pub loaded_e4b: Mutex<Option<ParsedE4bBank>>,
 }
 
@@ -68,13 +108,22 @@ fn snapshot_rack(state: &AppState) -> FullRackState {
         })
         .collect();
     let bus_config = state.audio.shadow_bus_cfg.lock().unwrap().clone();
-    let (banks, active_bank_id, presets, categories) = {
+    let (banks, active_bank_id, presets, categories, data_dir, is_custom_data_dir) = {
         let bm = state.bank.lock().unwrap();
+        let is_custom = match (
+            std::fs::canonicalize(&bm.base_dir),
+            std::fs::canonicalize(&state.default_data_dir),
+        ) {
+            (Ok(a), Ok(b)) => a != b,
+            _ => bm.base_dir != state.default_data_dir,
+        };
         (
             bm.list_banks(),
             bm.active_bank_id.clone(),
             bm.list_presets(),
             bm.list_categories(),
+            bm.base_dir.to_string_lossy().to_string(),
+            is_custom,
         )
     };
     let mut macro_ccs = [0u8; NUM_MACROS];
@@ -92,6 +141,8 @@ fn snapshot_rack(state: &AppState) -> FullRackState {
         active_bank_id,
         presets,
         categories,
+        data_dir,
+        is_custom_data_dir,
         macro_ccs,
         macro_values,
         bpm,
@@ -880,6 +931,67 @@ async fn bank_export_compact_dialog(
 }
 
 #[tauri::command]
+async fn bank_set_data_dir_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    copy_existing: bool,
+) -> Result<Option<FullRackState>, String> {
+    let start_dir = state.bank.lock().unwrap().base_dir.clone();
+    let app_clone = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app_clone
+            .dialog()
+            .file()
+            .set_directory(start_dir)
+            .blocking_pick_folder()
+    })
+    .await
+    .map_err(|e| format!("Dialog error: {}", e))?;
+
+    let Some(folder_path) = picked else {
+        return Ok(None);
+    };
+    let new_dir = folder_path
+        .into_path()
+        .map_err(|e| format!("Invalid folder path: {}", e))?;
+
+    state
+        .bank
+        .lock()
+        .unwrap()
+        .switch_base_dir(new_dir.clone(), copy_existing)?;
+
+    let is_default = match (
+        std::fs::canonicalize(&new_dir),
+        std::fs::canonicalize(&state.default_data_dir),
+    ) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => new_dir == state.default_data_dir,
+    };
+    save_configured_data_dir(
+        &state.default_data_dir,
+        if is_default { None } else { Some(&new_dir) },
+    )?;
+
+    Ok(Some(snapshot_rack(&state)))
+}
+
+#[tauri::command]
+fn bank_reset_data_dir(
+    state: State<'_, AppState>,
+    copy_existing: bool,
+) -> Result<FullRackState, String> {
+    let target = state.default_data_dir.clone();
+    state
+        .bank
+        .lock()
+        .unwrap()
+        .switch_base_dir(target, copy_existing)?;
+    save_configured_data_dir(&state.default_data_dir, None)?;
+    Ok(snapshot_rack(&state))
+}
+
+#[tauri::command]
 async fn bank_import_dialog(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -927,6 +1039,7 @@ fn preset_load_to_channel(
     }
     let prog = state.bank.lock().unwrap().load_preset_by_index(preset_index)?;
     apply_channel_program(&state.audio, channel, prog.clone());
+    state.audio.telemetry.ch_preset_idx[channel].store(preset_index as u32, Ordering::Relaxed);
     let mix = state.audio.shadow_channels.lock().unwrap()[channel].mix;
     Ok(ChannelSnapshot {
         index: channel,
@@ -1139,28 +1252,62 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let data_dir = app
+            let default_data_dir = app
                 .path()
                 .app_data_dir()
                 .unwrap_or_else(|_| std::env::current_dir().unwrap_or_default().join("emu_x3_data"));
-            let bank = Arc::new(Mutex::new(BankManager::new(data_dir)));
+            let active_data_dir = load_configured_data_dir(&default_data_dir);
+            let bank = Arc::new(Mutex::new(BankManager::new(active_data_dir)));
             let initial_channels = bank.lock().unwrap().build_initial_channels();
             let audio = Arc::new(AudioEngine::new(initial_channels));
 
-            let (pc_tx, pc_rx) = bounded::<(usize, u8)>(64);
+            let (pc_tx, pc_rx) = bounded::<(usize, u16, u8)>(64);
             let midi = Arc::new(MidiRouter::new(
                 audio.cmd_tx.clone(),
                 pc_tx,
                 Arc::clone(&audio.telemetry),
             ));
 
-            // Background worker handling MIDI Program Change (0xC0) without locking MIDI/Audio threads
+            // Background worker handling MIDI Program Change (0xC0 + Bank Select) without locking MIDI/Audio threads
             let audio_pc = Arc::clone(&audio);
             let bank_pc = Arc::clone(&bank);
             thread::spawn(move || {
-                while let Ok((channel, pc)) = pc_rx.recv() {
-                    if let Ok(prog) = bank_pc.lock().unwrap().load_preset_by_index(pc as usize) {
-                        apply_channel_program(&audio_pc, channel, prog);
+                while let Ok((channel, bank_sel, pc)) = pc_rx.recv() {
+                    match bank_pc
+                        .lock()
+                        .unwrap()
+                        .load_preset_by_pc(bank_sel as usize, pc as usize)
+                    {
+                        Ok((resolved_idx, prog)) => {
+                            let pname = prog.name.clone();
+                            let pcat = prog.category.clone();
+                            apply_channel_program(&audio_pc, channel, prog);
+                            audio_pc.telemetry.ch_preset_idx[channel]
+                                .store(resolved_idx as u32, Ordering::Relaxed);
+                            audio_pc
+                                .telemetry
+                                .pc_revision
+                                .fetch_add(1, Ordering::Relaxed);
+                            audio_pc.telemetry.push_midi_log(
+                                (channel + 1) as u8,
+                                "PC OK",
+                                format!("C{:X} {:02X}", channel, pc),
+                                format!(
+                                    "Loaded #{:03} \"{}\" [{}]",
+                                    resolved_idx + 1,
+                                    pname,
+                                    pcat
+                                ),
+                            );
+                        }
+                        Err(err) => {
+                            audio_pc.telemetry.push_midi_log(
+                                (channel + 1) as u8,
+                                "PC ERR",
+                                format!("C{:X} {:02X}", channel, pc),
+                                err,
+                            );
+                        }
                     }
                 }
             });
@@ -1169,6 +1316,7 @@ pub fn run() {
                 audio,
                 midi,
                 bank,
+                default_data_dir,
                 loaded_e4b: Mutex::new(None),
             });
             Ok(())
@@ -1217,6 +1365,8 @@ pub fn run() {
             bank_export_dialog,
             bank_export_compact_dialog,
             bank_import_dialog,
+            bank_set_data_dir_dialog,
+            bank_reset_data_dir,
             preset_load_to_channel,
             preset_load_json_dialog,
             preset_save_channel_dialog,
