@@ -468,6 +468,25 @@ impl Default for ChannelRuntime {
 
 // ==================== POLYPHONIC VOICE (128 VOICES) ====================
 
+pub const MAX_CHUNK_FRAMES: usize = 1024;
+
+#[derive(Debug, Clone, Copy)]
+pub struct ChannelCtrl {
+    pub pitch_bend: f32,
+    pub mod_wheel: f32,
+    pub aftertouch: f32,
+    pub mix: ChannelMix,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct BlockRenderCtx {
+    pub frames: usize,
+    pub bpm: f32,
+    pub sample_rate: f32,
+    pub macros: [f32; NUM_MACROS],
+    pub ch_ctrl: [ChannelCtrl; NUM_CHANNELS],
+}
+
 #[derive(Debug)]
 struct Voice {
     active: bool,
@@ -503,6 +522,8 @@ struct Voice {
     filter: ZPlaneFilter,
     mod_counter: u8,
     cached_mod: ModTotals,
+    cached_pl: f32,
+    cached_pr: f32,
     steal_fade: f32,
     is_stealing: bool,
 }
@@ -540,9 +561,19 @@ impl Voice {
             filter: ZPlaneFilter::new(),
             mod_counter: 0,
             cached_mod: ModTotals::default(),
+            cached_pl: 1.0,
+            cached_pr: 1.0,
             steal_fade: 1.0,
             is_stealing: false,
         }
+    }
+
+    #[inline]
+    fn update_pan_gains(&mut self) {
+        let pan = (self.zone_pan + self.cached_mod.pan).clamp(-1.0, 1.0);
+        let angle = (pan + 1.0) * 0.25 * std::f32::consts::PI;
+        self.cached_pl = angle.cos() * 1.4142;
+        self.cached_pr = angle.sin() * 1.4142;
     }
 
     #[inline]
@@ -563,27 +594,350 @@ impl Voice {
     }
 }
 
-pub struct VoicePool {
+pub struct VoiceShard {
     voices: Vec<Voice>,
+    /// Pre-allocated per-channel stereo output buffer: `ch_buf[ch * MAX_CHUNK_FRAMES + frame]`
+    pub ch_buf: Vec<(f32, f32)>,
+    /// Bitmask of channels (bits 0..15) that received voice output during the last chunk
+    pub active_ch_mask: u16,
+    gc_tx: Sender<Arc<SampleBuffer>>,
+}
+
+impl VoiceShard {
+    fn new(voice_count: usize, seed_offset: usize, gc_tx: Sender<Arc<SampleBuffer>>) -> Self {
+        let mut voices = Vec::with_capacity(voice_count);
+        for i in 0..voice_count {
+            let idx = seed_offset + i;
+            voices.push(Voice::new(0x9e37_79b9u32.wrapping_mul((idx as u32) + 1)));
+        }
+        Self {
+            voices,
+            ch_buf: vec![(0.0, 0.0); NUM_CHANNELS * MAX_CHUNK_FRAMES],
+            active_ch_mask: 0,
+            gc_tx,
+        }
+    }
+
+    #[inline]
+    pub fn has_active_voices(&self) -> bool {
+        self.voices.iter().any(|v| v.active)
+    }
+
+    #[inline]
+    pub fn active_count(&self) -> u32 {
+        self.voices.iter().filter(|v| v.active).count() as u32
+    }
+
+    /// Renders a full audio chunk across all active voices in this shard (lock-free, zero allocations).
+    pub fn render_chunk(
+        &mut self,
+        programs: &[Arc<ChannelProgram>; NUM_CHANNELS],
+        ctx: &BlockRenderCtx,
+    ) {
+        let frames = ctx.frames.min(MAX_CHUNK_FRAMES);
+        self.active_ch_mask = 0;
+        if frames == 0 {
+            return;
+        }
+
+        let mut ch_mask: u16 = 0;
+        for v in &self.voices {
+            if v.active {
+                ch_mask |= 1u16 << v.channel;
+            }
+        }
+        if ch_mask == 0 {
+            return;
+        }
+
+        // Zero only channel slices that actually have active voices in this shard
+        for c in 0..NUM_CHANNELS {
+            if (ch_mask & (1u16 << c)) != 0 {
+                let base = c * MAX_CHUNK_FRAMES;
+                self.ch_buf[base..base + frames].fill((0.0, 0.0));
+            }
+        }
+        self.active_ch_mask = ch_mask;
+
+        let sample_rate = ctx.sample_rate;
+        let dt = 1.0 / sample_rate;
+        let dt_ctrl = dt * 32.0;
+        let bpm = ctx.bpm;
+
+        for v in self.voices.iter_mut() {
+            if !v.active {
+                continue;
+            }
+            let ch_idx = v.channel;
+            let prog = &programs[ch_idx];
+            let ctrl = &ctx.ch_ctrl[ch_idx];
+            let base = ch_idx * MAX_CHUNK_FRAMES;
+            let out_slice = &mut self.ch_buf[base..base + frames];
+
+            let key_track = ((v.note as f32) - 60.0) / 60.0;
+            let vel_gain = 0.22 + 0.78 * v.velocity;
+            let base_semi = (ctrl.mix.transpose as f32)
+                + (ctrl.mix.fine_tune as f32) * 0.01
+                + ctrl.pitch_bend * 2.0
+                + v.zone_tune_semi;
+            let detune_ratio = if prog.synth.detune_cents.abs() > 0.001 {
+                2.0f32.powf(prog.synth.detune_cents / 1200.0)
+            } else {
+                1.0
+            };
+
+            let mut total_semi = base_semi + v.cached_mod.pitch_semitones;
+            let mut amp_mod = (1.0 + v.cached_mod.amp_level).clamp(0.0, 2.0);
+            let mut inc_a = 0.0f32;
+            let mut inc_b = 0.0f32;
+            let mut inc_sub = 0.0f32;
+            let mut inc_fm = 0.0f32;
+            let mut sample_step = 0.0f64;
+
+            if let Some(ref sample) = v.sample {
+                let semitone_delta = ((v.note as f32) - (v.zone_root_key as f32)) + total_semi;
+                sample_step = 2.0f64.powf((semitone_delta as f64) / 12.0)
+                    * ((sample.sample_rate as f64) / (sample_rate as f64));
+            } else {
+                let freq = 440.0 * 2.0f32.powf((((v.note as f32) - 69.0) + total_semi) / 12.0);
+                inc_a = (freq * detune_ratio / sample_rate).clamp(0.0, 0.48);
+                inc_b = (freq / detune_ratio / sample_rate).clamp(0.0, 0.48);
+                inc_sub = (freq * 0.5 / sample_rate).clamp(0.0, 0.48);
+                inc_fm = (freq * prog.synth.fm_ratio / sample_rate).clamp(0.0, 0.48);
+            }
+
+            for frame_idx in 0..frames {
+                let e1 = v.env1.advance(&prog.env1, dt);
+                let e2 = v.env2.advance(&prog.env2, dt);
+                let e3 = v.env3.advance(&prog.env3, dt);
+
+                if v.env1.is_idle() {
+                    v.active = false;
+                    v.clear_sample(&self.gc_tx);
+                    break;
+                }
+
+                // Control-rate modulation + Z-Plane coefficient update every 32 samples
+                if v.mod_counter == 0 {
+                    let l1 = v.lfo1.advance(&prog.lfo1, v.cached_mod.lfo1_rate, bpm, dt_ctrl);
+                    let l2 = v.lfo2.advance(&prog.lfo2, v.cached_mod.lfo2_rate, bpm, dt_ctrl);
+                    let mod_in = ModInputs {
+                        velocity: v.velocity,
+                        key_track,
+                        mod_wheel: ctrl.mod_wheel,
+                        aftertouch: ctrl.aftertouch,
+                        env1: e1,
+                        env2: e2,
+                        env3: e3,
+                        lfo1: l1,
+                        lfo2: l2,
+                        macros: &ctx.macros,
+                    };
+                    v.cached_mod = evaluate_mod_matrix(&prog.mod_matrix, &mod_in);
+                    v.update_pan_gains();
+
+                    let cutoff = (prog.filter.cutoff_hz
+                        * 2.0f32.powf(v.cached_mod.filter_cutoff_oct))
+                    .clamp(20.0, 20000.0);
+                    v.filter.update(
+                        &prog.filter,
+                        cutoff,
+                        prog.filter.resonance + v.cached_mod.filter_res,
+                        prog.filter.morph + v.cached_mod.filter_morph,
+                        prog.filter.drive + v.cached_mod.filter_drive,
+                        sample_rate,
+                    );
+
+                    total_semi = base_semi + v.cached_mod.pitch_semitones;
+                    amp_mod = (1.0 + v.cached_mod.amp_level).clamp(0.0, 2.0);
+                    if let Some(ref sample) = v.sample {
+                        let semitone_delta =
+                            ((v.note as f32) - (v.zone_root_key as f32)) + total_semi;
+                        sample_step = 2.0f64.powf((semitone_delta as f64) / 12.0)
+                            * ((sample.sample_rate as f64) / (sample_rate as f64));
+                    } else {
+                        let freq =
+                            440.0 * 2.0f32.powf((((v.note as f32) - 69.0) + total_semi) / 12.0);
+                        inc_a = (freq * detune_ratio / sample_rate).clamp(0.0, 0.48);
+                        inc_b = (freq / detune_ratio / sample_rate).clamp(0.0, 0.48);
+                        inc_sub = (freq * 0.5 / sample_rate).clamp(0.0, 0.48);
+                        inc_fm = (freq * prog.synth.fm_ratio / sample_rate).clamp(0.0, 0.48);
+                    }
+                }
+                v.mod_counter = (v.mod_counter + 1) & 31;
+
+                // Source audio generation (Multisample OR Internal Synth)
+                let (raw_l, raw_r) = if let Some(ref sample) = v.sample {
+                    let (mut sl, mut sr) = sample.read_hermite(v.sample_pos);
+
+                    // Click-free crossfade loop
+                    if v.loop_enabled && v.loop_crossfade > 8 {
+                        let xf = v.loop_crossfade as f64;
+                        let loop_end_f = v.loop_end as f64;
+                        let loop_start_f = v.loop_start as f64;
+                        if v.sample_pos >= loop_end_f - xf && v.sample_pos < loop_end_f {
+                            let t = ((v.sample_pos - (loop_end_f - xf)) / xf).clamp(0.0, 1.0)
+                                as f32;
+                            let wrap_pos = loop_start_f + (v.sample_pos - (loop_end_f - xf));
+                            let (wl, wr) = sample.read_hermite(wrap_pos);
+                            sl = sl * (1.0 - t) + wl * t;
+                            sr = sr * (1.0 - t) + wr * t;
+                        }
+                    }
+
+                    v.sample_pos += sample_step;
+                    if v.loop_enabled && v.sample_pos >= (v.loop_end as f64) {
+                        let loop_len = (v.loop_end - v.loop_start).max(1) as f64;
+                        v.sample_pos = (v.loop_start as f64)
+                            + ((v.sample_pos - (v.loop_start as f64)) % loop_len);
+                    } else if v.sample_pos >= ((sample.len().saturating_sub(1)) as f64) {
+                        v.active = false;
+                        v.clear_sample(&self.gc_tx);
+                        break;
+                    }
+
+                    (sl * v.zone_volume, sr * v.zone_volume)
+                } else {
+                    v.phase_a = (v.phase_a + inc_a).fract();
+                    v.phase_b = (v.phase_b + inc_b).fract();
+                    v.phase_sub = (v.phase_sub + inc_sub).fract();
+
+                    let (osc_l, osc_r) = match prog.synth.waveform {
+                        SynthWaveform::Saw => {
+                            let a = 2.0 * v.phase_a - 1.0 - poly_blep(v.phase_a, inc_a);
+                            let b = 2.0 * v.phase_b - 1.0 - poly_blep(v.phase_b, inc_b);
+                            (a * 0.65 + b * 0.35, b * 0.65 + a * 0.35)
+                        }
+                        SynthWaveform::Square => {
+                            let sq_a = (if v.phase_a < 0.5 { 1.0 } else { -1.0 })
+                                + poly_blep(v.phase_a, inc_a)
+                                - poly_blep((v.phase_a + 0.5).fract(), inc_a);
+                            let sq_b = (if v.phase_b < 0.5 { 1.0 } else { -1.0 })
+                                + poly_blep(v.phase_b, inc_b)
+                                - poly_blep((v.phase_b + 0.5).fract(), inc_b);
+                            (sq_a * 0.55 + sq_b * 0.25, sq_b * 0.55 + sq_a * 0.25)
+                        }
+                        SynthWaveform::Sine => {
+                            let a = (v.phase_a * TAU).sin();
+                            let b = (v.phase_b * TAU).sin();
+                            (a * 0.7 + b * 0.3, b * 0.7 + a * 0.3)
+                        }
+                        SynthWaveform::Sub => {
+                            let a = (v.phase_sub * TAU).sin();
+                            let b = (2.0 * v.phase_a - 1.0 - poly_blep(v.phase_a, inc_a)) * 0.28;
+                            (a * 0.8 + b, a * 0.8 + b)
+                        }
+                        SynthWaveform::Noise => {
+                            let n1 = v.next_noise();
+                            let n2 = v.next_noise();
+                            (n1 * 0.65, n2 * 0.65)
+                        }
+                        SynthWaveform::FmBell => {
+                            v.phase_fm = (v.phase_fm + inc_fm).fract();
+                            let mod_idx = (1.0 + prog.synth.fm_amount * 7.5) * (0.25 + 0.75 * e2);
+                            let fm_mod = (v.phase_fm * TAU).sin() * mod_idx;
+                            let a = (v.phase_a * TAU + fm_mod).sin();
+                            let b = (v.phase_b * TAU + fm_mod * 0.85).sin();
+                            (a * 0.6 + b * 0.4, b * 0.6 + a * 0.4)
+                        }
+                    };
+
+                    let sub = if prog.synth.sub_level > 0.001 {
+                        (v.phase_sub * TAU).sin() * prog.synth.sub_level * 0.45
+                    } else {
+                        0.0
+                    };
+                    let n = if prog.synth.noise_level > 0.001 {
+                        v.next_noise() * prog.synth.noise_level * 0.35
+                    } else {
+                        0.0
+                    };
+                    ((osc_l + sub + n) * 0.42, (osc_r + sub + n) * 0.42)
+                };
+
+                // Z-Plane 6/12-pole morphable filter
+                let (fl, fr) = v.filter.process_stereo(raw_l, raw_r);
+
+                let amp = e1 * vel_gain * amp_mod * v.steal_fade;
+                if v.is_stealing {
+                    v.steal_fade *= 0.985;
+                }
+
+                let acc = &mut out_slice[frame_idx];
+                acc.0 += fl * amp * v.cached_pl;
+                acc.1 += fr * amp * v.cached_pr;
+            }
+        }
+    }
+}
+
+pub struct VoicePool {
+    shards: Vec<Option<Box<VoiceShard>>>,
     age_counter: u64,
     gc_tx: Sender<Arc<SampleBuffer>>,
 }
 
 impl VoicePool {
-    pub fn new(gc_tx: Sender<Arc<SampleBuffer>>) -> Self {
-        let mut voices = Vec::with_capacity(MAX_VOICES);
-        for i in 0..MAX_VOICES {
-            voices.push(Voice::new(0x9e37_79b9u32.wrapping_mul((i as u32) + 1)));
+    pub fn new(gc_tx: Sender<Arc<SampleBuffer>>, shard_count: usize) -> Self {
+        let count = shard_count.clamp(1, 16);
+        let base = MAX_VOICES / count;
+        let rem = MAX_VOICES % count;
+        let mut shards = Vec::with_capacity(count);
+        let mut offset = 0usize;
+        for s in 0..count {
+            let n = base + usize::from(s < rem);
+            shards.push(Some(Box::new(VoiceShard::new(n, offset, gc_tx.clone()))));
+            offset += n;
         }
         Self {
-            voices,
+            shards,
             age_counter: 1,
             gc_tx,
         }
     }
 
+    #[inline]
+    pub fn shard_count(&self) -> usize {
+        self.shards.len()
+    }
+
+    #[inline]
+    pub fn shard_has_active(&self, idx: usize) -> bool {
+        self.shards
+            .get(idx)
+            .and_then(|s| s.as_deref())
+            .map(|s| s.has_active_voices())
+            .unwrap_or(false)
+    }
+
+    #[inline]
+    pub fn shard_mut(&mut self, idx: usize) -> Option<&mut VoiceShard> {
+        self.shards.get_mut(idx).and_then(|s| s.as_deref_mut())
+    }
+
+    #[inline]
+    pub fn shard_ref(&self, idx: usize) -> Option<&VoiceShard> {
+        self.shards.get(idx).and_then(|s| s.as_deref())
+    }
+
+    #[inline]
+    pub fn take_shard(&mut self, idx: usize) -> Option<Box<VoiceShard>> {
+        self.shards.get_mut(idx).and_then(|s| s.take())
+    }
+
+    #[inline]
+    pub fn put_shard(&mut self, idx: usize, shard: Box<VoiceShard>) {
+        if let Some(slot) = self.shards.get_mut(idx) {
+            *slot = Some(shard);
+        }
+    }
+
     pub fn active_count(&self) -> u32 {
-        self.voices.iter().filter(|v| v.active).count() as u32
+        self.shards
+            .iter()
+            .flatten()
+            .map(|s| s.active_count())
+            .sum()
     }
 
     pub fn note_on(
@@ -591,20 +945,22 @@ impl VoicePool {
         ch_idx: usize,
         note: u8,
         velocity_u7: u8,
-        ch: &ChannelRuntime,
+        prog: &ChannelProgram,
+        ctrl: &ChannelCtrl,
+        sustain: bool,
         macros: &[f32; NUM_MACROS],
         sample_rate: f32,
     ) {
         if velocity_u7 == 0 {
-            self.note_off(ch_idx, note, ch.sustain);
+            self.note_off(ch_idx, note, sustain);
             return;
         }
         let vel = (velocity_u7 as f32) / 127.0;
 
         // Collect matching sample zones (if use_samples and zones exist)
         let mut matched_any_zone = false;
-        if ch.program.synth.use_samples && !ch.program.zones.is_empty() {
-            for z in &ch.program.zones {
+        if prog.synth.use_samples && !prog.zones.is_empty() {
+            for z in &prog.zones {
                 if note >= z.low_key
                     && note <= z.high_key
                     && velocity_u7 >= z.low_vel
@@ -616,7 +972,8 @@ impl VoicePool {
                             ch_idx,
                             note,
                             vel,
-                            ch,
+                            prog,
+                            ctrl,
                             macros,
                             sample_rate,
                             Some((z, Arc::clone(sample))),
@@ -627,7 +984,7 @@ impl VoicePool {
         }
 
         if !matched_any_zone {
-            self.allocate_and_trigger(ch_idx, note, vel, ch, macros, sample_rate, None);
+            self.allocate_and_trigger(ch_idx, note, vel, prog, ctrl, macros, sample_rate, None);
         }
     }
 
@@ -636,33 +993,59 @@ impl VoicePool {
         ch_idx: usize,
         note: u8,
         vel: f32,
-        ch: &ChannelRuntime,
+        prog: &ChannelProgram,
+        ctrl: &ChannelCtrl,
         macros: &[f32; NUM_MACROS],
         sample_rate: f32,
         zone_opt: Option<(&KeyZone, Arc<SampleBuffer>)>,
     ) {
-        // 1. Find an inactive voice
-        let mut slot_idx = self.voices.iter().position(|v| !v.active);
-
-        // 2. Otherwise steal oldest released voice with lowest envelope
-        if slot_idx.is_none() {
-            let mut best_score = f64::MAX;
-            let mut best_idx = 0usize;
-            for (i, v) in self.voices.iter().enumerate() {
-                let rel_bias = if v.released { 0.0 } else { 10.0 };
-                let score = rel_bias + (v.env1.current() as f64) * 2.0 + (v.age as f64) * 1e-12;
-                if score < best_score {
-                    best_score = score;
-                    best_idx = i;
+        // 1. Load-balanced allocation: pick an inactive voice in the least-loaded shard
+        let mut chosen: Option<(usize, usize)> = None;
+        let mut min_active = u32::MAX;
+        for (si, shard_opt) in self.shards.iter().enumerate() {
+            let Some(shard) = shard_opt.as_deref() else {
+                continue;
+            };
+            if let Some(vi) = shard.voices.iter().position(|v| !v.active) {
+                let active_n = shard.active_count();
+                if active_n < min_active {
+                    min_active = active_n;
+                    chosen = Some((si, vi));
+                    if active_n == 0 {
+                        break;
+                    }
                 }
             }
-            slot_idx = Some(best_idx);
         }
 
-        let idx = slot_idx.unwrap_or(0);
+        // 2. Otherwise steal oldest released voice with lowest envelope across all shards
+        if chosen.is_none() {
+            let mut best_score = f64::MAX;
+            let mut best_pair = (0usize, 0usize);
+            for (si, shard_opt) in self.shards.iter().enumerate() {
+                let Some(shard) = shard_opt.as_deref() else {
+                    continue;
+                };
+                for (vi, v) in shard.voices.iter().enumerate() {
+                    let rel_bias = if v.released { 0.0 } else { 10.0 };
+                    let score =
+                        rel_bias + (v.env1.current() as f64) * 2.0 + (v.age as f64) * 1e-12;
+                    if score < best_score {
+                        best_score = score;
+                        best_pair = (si, vi);
+                    }
+                }
+            }
+            chosen = Some(best_pair);
+        }
+
+        let (si, vi) = chosen.unwrap_or((0, 0));
         self.age_counter = self.age_counter.wrapping_add(1);
         let age = self.age_counter;
-        let v = &mut self.voices[idx];
+        let Some(shard) = self.shards[si].as_deref_mut() else {
+            return;
+        };
+        let v = &mut shard.voices[vi];
         v.clear_sample(&self.gc_tx);
 
         v.active = true;
@@ -680,11 +1063,11 @@ impl VoicePool {
         v.phase_sub = 0.0;
         v.phase_fm = 0.0;
 
-        v.env1.trigger(&ch.program.env1);
-        v.env2.trigger(&ch.program.env2);
-        v.env3.trigger(&ch.program.env3);
-        v.lfo1.on_note_on(&ch.program.lfo1);
-        v.lfo2.on_note_on(&ch.program.lfo2);
+        v.env1.trigger(&prog.env1);
+        v.env2.trigger(&prog.env2);
+        v.env3.trigger(&prog.env3);
+        v.lfo1.on_note_on(&prog.lfo1);
+        v.lfo2.on_note_on(&prog.lfo2);
         v.filter.reset();
 
         // Evaluate initial mod matrix (for SampleStart offset + initial Z-Plane filter state)
@@ -692,8 +1075,8 @@ impl VoicePool {
         let mod_in = ModInputs {
             velocity: vel,
             key_track,
-            mod_wheel: ch.mod_wheel,
-            aftertouch: ch.aftertouch,
+            mod_wheel: ctrl.mod_wheel,
+            aftertouch: ctrl.aftertouch,
             env1: v.env1.current(),
             env2: v.env2.current(),
             env3: v.env3.current(),
@@ -701,7 +1084,7 @@ impl VoicePool {
             lfo2: v.lfo2.current(),
             macros,
         };
-        v.cached_mod = evaluate_mod_matrix(&ch.program.mod_matrix, &mod_in);
+        v.cached_mod = evaluate_mod_matrix(&prog.mod_matrix, &mod_in);
         v.mod_counter = 0;
 
         if let Some((z, sample)) = zone_opt {
@@ -727,25 +1110,42 @@ impl VoicePool {
             v.zone_volume = 1.0;
             v.zone_pan = 0.0;
         }
+        v.update_pan_gains();
 
-        let cutoff = (ch.program.filter.cutoff_hz * 2.0f32.powf(v.cached_mod.filter_cutoff_oct))
+        let cutoff = (prog.filter.cutoff_hz * 2.0f32.powf(v.cached_mod.filter_cutoff_oct))
             .clamp(20.0, 20000.0);
         v.filter.update(
-            &ch.program.filter,
+            &prog.filter,
             cutoff,
-            ch.program.filter.resonance + v.cached_mod.filter_res,
-            ch.program.filter.morph + v.cached_mod.filter_morph,
-            ch.program.filter.drive + v.cached_mod.filter_drive,
+            prog.filter.resonance + v.cached_mod.filter_res,
+            prog.filter.morph + v.cached_mod.filter_morph,
+            prog.filter.drive + v.cached_mod.filter_drive,
             sample_rate,
         );
     }
 
     pub fn note_off(&mut self, ch_idx: usize, note: u8, sustain_held: bool) {
-        for v in self.voices.iter_mut() {
-            if v.active && v.channel == ch_idx && v.note == note && !v.released {
-                if sustain_held {
-                    v.sustained = true;
-                } else {
+        for shard in self.shards.iter_mut().flatten() {
+            for v in shard.voices.iter_mut() {
+                if v.active && v.channel == ch_idx && v.note == note && !v.released {
+                    if sustain_held {
+                        v.sustained = true;
+                    } else {
+                        v.released = true;
+                        v.env1.release();
+                        v.env2.release();
+                        v.env3.release();
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn release_sustain(&mut self, ch_idx: usize) {
+        for shard in self.shards.iter_mut().flatten() {
+            for v in shard.voices.iter_mut() {
+                if v.active && v.channel == ch_idx && v.sustained {
+                    v.sustained = false;
                     v.released = true;
                     v.env1.release();
                     v.env2.release();
@@ -755,224 +1155,30 @@ impl VoicePool {
         }
     }
 
-    pub fn release_sustain(&mut self, ch_idx: usize) {
-        for v in self.voices.iter_mut() {
-            if v.active && v.channel == ch_idx && v.sustained {
-                v.sustained = false;
-                v.released = true;
-                v.env1.release();
-                v.env2.release();
-                v.env3.release();
-            }
-        }
-    }
-
     pub fn all_notes_off_channel(&mut self, ch_idx: usize) {
-        for v in self.voices.iter_mut() {
-            if v.active && v.channel == ch_idx {
-                v.sustained = false;
-                v.released = true;
-                v.env1.release();
-                v.env2.release();
-                v.env3.release();
+        for shard in self.shards.iter_mut().flatten() {
+            for v in shard.voices.iter_mut() {
+                if v.active && v.channel == ch_idx {
+                    v.sustained = false;
+                    v.released = true;
+                    v.env1.release();
+                    v.env2.release();
+                    v.env3.release();
+                }
             }
         }
     }
 
     pub fn panic_all(&mut self) {
-        for v in self.voices.iter_mut() {
-            if v.active {
-                v.is_stealing = true;
-                v.env1.quick_steal_release();
-                v.clear_sample(&self.gc_tx);
-                v.active = false;
-            }
-        }
-    }
-
-    /// Renders one sample frame across all active voices into per-channel stereo accumulators.
-    #[inline]
-    pub fn render_frame(
-        &mut self,
-        channels: &[ChannelRuntime; NUM_CHANNELS],
-        macros: &[f32; NUM_MACROS],
-        bpm: f32,
-        sample_rate: f32,
-        ch_accum: &mut [(f32, f32); NUM_CHANNELS],
-    ) {
-        let dt = 1.0 / sample_rate;
-        for v in self.voices.iter_mut() {
-            if !v.active {
-                continue;
-            }
-            let ch = &channels[v.channel];
-            let prog = &ch.program;
-
-            // Advance envelopes
-            let e1 = v.env1.advance(&prog.env1, dt);
-            let e2 = v.env2.advance(&prog.env2, dt);
-            let e3 = v.env3.advance(&prog.env3, dt);
-
-            if v.env1.is_idle() {
-                v.active = false;
-                v.clear_sample(&self.gc_tx);
-                continue;
-            }
-
-            // Control-rate modulation + Z-Plane coefficient update every 32 samples
-            if v.mod_counter == 0 {
-                let dt_ctrl = dt * 32.0;
-                let l1 = v.lfo1.advance(&prog.lfo1, v.cached_mod.lfo1_rate, bpm, dt_ctrl);
-                let l2 = v.lfo2.advance(&prog.lfo2, v.cached_mod.lfo2_rate, bpm, dt_ctrl);
-                let key_track = ((v.note as f32) - 60.0) / 60.0;
-                let mod_in = ModInputs {
-                    velocity: v.velocity,
-                    key_track,
-                    mod_wheel: ch.mod_wheel,
-                    aftertouch: ch.aftertouch,
-                    env1: e1,
-                    env2: e2,
-                    env3: e3,
-                    lfo1: l1,
-                    lfo2: l2,
-                    macros,
-                };
-                v.cached_mod = evaluate_mod_matrix(&prog.mod_matrix, &mod_in);
-
-                let cutoff = (prog.filter.cutoff_hz * 2.0f32.powf(v.cached_mod.filter_cutoff_oct))
-                    .clamp(20.0, 20000.0);
-                v.filter.update(
-                    &prog.filter,
-                    cutoff,
-                    prog.filter.resonance + v.cached_mod.filter_res,
-                    prog.filter.morph + v.cached_mod.filter_morph,
-                    prog.filter.drive + v.cached_mod.filter_drive,
-                    sample_rate,
-                );
-            }
-            v.mod_counter = (v.mod_counter + 1) & 31;
-
-            let total_semi = (ch.mix.transpose as f32)
-                + (ch.mix.fine_tune as f32) * 0.01
-                + ch.pitch_bend * 2.0
-                + v.cached_mod.pitch_semitones
-                + v.zone_tune_semi;
-
-            // Source audio generation (Multisample OR Internal Synth)
-            let (raw_l, raw_r) = if let Some(ref sample) = v.sample {
-                let semitone_delta = ((v.note as f32) - (v.zone_root_key as f32)) + total_semi;
-                let pitch_ratio = 2.0f64.powf((semitone_delta as f64) / 12.0);
-                let step = pitch_ratio * ((sample.sample_rate as f64) / (sample_rate as f64));
-
-                let (mut sl, mut sr) = sample.read_hermite(v.sample_pos);
-
-                // Click-free crossfade loop
-                if v.loop_enabled && v.loop_crossfade > 8 {
-                    let xf = v.loop_crossfade as f64;
-                    let loop_end_f = v.loop_end as f64;
-                    let loop_start_f = v.loop_start as f64;
-                    if v.sample_pos >= loop_end_f - xf && v.sample_pos < loop_end_f {
-                        let t = ((v.sample_pos - (loop_end_f - xf)) / xf).clamp(0.0, 1.0) as f32;
-                        let wrap_pos = loop_start_f + (v.sample_pos - (loop_end_f - xf));
-                        let (wl, wr) = sample.read_hermite(wrap_pos);
-                        sl = sl * (1.0 - t) + wl * t;
-                        sr = sr * (1.0 - t) + wr * t;
-                    }
-                }
-
-                v.sample_pos += step;
-                if v.loop_enabled && v.sample_pos >= (v.loop_end as f64) {
-                    let loop_len = (v.loop_end - v.loop_start).max(1) as f64;
-                    v.sample_pos = (v.loop_start as f64)
-                        + ((v.sample_pos - (v.loop_start as f64)) % loop_len);
-                } else if v.sample_pos >= ((sample.len().saturating_sub(1)) as f64) {
-                    v.active = false;
+        for shard in self.shards.iter_mut().flatten() {
+            for v in shard.voices.iter_mut() {
+                if v.active {
+                    v.is_stealing = true;
+                    v.env1.quick_steal_release();
                     v.clear_sample(&self.gc_tx);
-                    continue;
+                    v.active = false;
                 }
-
-                (sl * v.zone_volume, sr * v.zone_volume)
-            } else {
-                // Internal Multi-Waveform Synth Engine
-                let freq = 440.0 * 2.0f32.powf((((v.note as f32) - 69.0) + total_semi) / 12.0);
-                let detune_ratio = 2.0f32.powf(prog.synth.detune_cents / 1200.0);
-                let inc_a = (freq * detune_ratio / sample_rate).clamp(0.0, 0.48);
-                let inc_b = (freq / detune_ratio / sample_rate).clamp(0.0, 0.48);
-                let inc_sub = (freq * 0.5 / sample_rate).clamp(0.0, 0.48);
-
-                v.phase_a = (v.phase_a + inc_a).fract();
-                v.phase_b = (v.phase_b + inc_b).fract();
-                v.phase_sub = (v.phase_sub + inc_sub).fract();
-
-                let (osc_l, osc_r) = match prog.synth.waveform {
-                    SynthWaveform::Saw => {
-                        let a = 2.0 * v.phase_a - 1.0 - poly_blep(v.phase_a, inc_a);
-                        let b = 2.0 * v.phase_b - 1.0 - poly_blep(v.phase_b, inc_b);
-                        (a * 0.65 + b * 0.35, b * 0.65 + a * 0.35)
-                    }
-                    SynthWaveform::Square => {
-                        let sq_a = (if v.phase_a < 0.5 { 1.0 } else { -1.0 })
-                            + poly_blep(v.phase_a, inc_a)
-                            - poly_blep((v.phase_a + 0.5).fract(), inc_a);
-                        let sq_b = (if v.phase_b < 0.5 { 1.0 } else { -1.0 })
-                            + poly_blep(v.phase_b, inc_b)
-                            - poly_blep((v.phase_b + 0.5).fract(), inc_b);
-                        (sq_a * 0.55 + sq_b * 0.25, sq_b * 0.55 + sq_a * 0.25)
-                    }
-                    SynthWaveform::Sine => {
-                        let a = (v.phase_a * TAU).sin();
-                        let b = (v.phase_b * TAU).sin();
-                        (a * 0.7 + b * 0.3, b * 0.7 + a * 0.3)
-                    }
-                    SynthWaveform::Sub => {
-                        let a = (v.phase_sub * TAU).sin();
-                        let b = (2.0 * v.phase_a - 1.0 - poly_blep(v.phase_a, inc_a)) * 0.28;
-                        (a * 0.8 + b, a * 0.8 + b)
-                    }
-                    SynthWaveform::Noise => {
-                        let n1 = v.next_noise();
-                        let n2 = v.next_noise();
-                        (n1 * 0.65, n2 * 0.65)
-                    }
-                    SynthWaveform::FmBell => {
-                        let inc_fm = (freq * prog.synth.fm_ratio / sample_rate).clamp(0.0, 0.48);
-                        v.phase_fm = (v.phase_fm + inc_fm).fract();
-                        let mod_idx = (1.0 + prog.synth.fm_amount * 7.5) * (0.25 + 0.75 * e2);
-                        let fm_mod = (v.phase_fm * TAU).sin() * mod_idx;
-                        let a = (v.phase_a * TAU + fm_mod).sin();
-                        let b = (v.phase_b * TAU + fm_mod * 0.85).sin();
-                        (a * 0.6 + b * 0.4, b * 0.6 + a * 0.4)
-                    }
-                };
-
-                let sub = (v.phase_sub * TAU).sin() * prog.synth.sub_level * 0.45;
-                let n = if prog.synth.noise_level > 0.001 {
-                    v.next_noise() * prog.synth.noise_level * 0.35
-                } else {
-                    0.0
-                };
-                ((osc_l + sub + n) * 0.42, (osc_r + sub + n) * 0.42)
-            };
-
-            // Z-Plane 6/12-pole morphable filter
-            let (fl, fr) = v.filter.process_stereo(raw_l, raw_r);
-
-            // Amp + Velocity + ModMatrix AmpLevel + Pan
-            let amp_mod = (1.0 + v.cached_mod.amp_level).clamp(0.0, 2.0);
-            let vel_gain = 0.22 + 0.78 * v.velocity;
-            let amp = e1 * vel_gain * amp_mod * v.steal_fade;
-            if v.is_stealing {
-                v.steal_fade *= 0.985;
             }
-
-            let pan = (v.zone_pan + v.cached_mod.pan).clamp(-1.0, 1.0);
-            let angle = (pan + 1.0) * 0.25 * std::f32::consts::PI;
-            let pl = angle.cos() * 1.4142;
-            let pr = angle.sin() * 1.4142;
-
-            let acc = &mut ch_accum[v.channel];
-            acc.0 += fl * amp * pl;
-            acc.1 += fr * amp * pr;
         }
     }
 }

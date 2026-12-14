@@ -7,7 +7,7 @@ mod voice_engine;
 mod zplane_filter;
 
 use audio_engine::{
-    AudioCommand, AudioEngine, AudioHardwareInfo, BusMatrixConfig, TelemetryFrame,
+    AudioCommand, AudioCpuConfig, AudioEngine, AudioHardwareInfo, BusMatrixConfig, TelemetryFrame,
 };
 use bank_manager::{BankInfo, BankManager, PresetSummary};
 use crossbeam_channel::bounded;
@@ -56,6 +56,10 @@ struct StorageConfig {
     data_dir: Option<String>,
 }
 
+fn lock_unpoisoned<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn load_configured_data_dir(default_dir: &Path) -> PathBuf {
     let cfg_path = default_dir.join("storage_config.json");
     if let Ok(text) = std::fs::read_to_string(&cfg_path) {
@@ -63,7 +67,7 @@ fn load_configured_data_dir(default_dir: &Path) -> PathBuf {
             if let Some(custom) = cfg.data_dir {
                 let trimmed = custom.trim();
                 if !trimmed.is_empty() {
-                    let p = PathBuf::from(trimmed);
+                    let p = bank_manager::normalize_display_path(PathBuf::from(trimmed));
                     if std::fs::create_dir_all(&p).is_ok() {
                         return p;
                     }
@@ -71,7 +75,7 @@ fn load_configured_data_dir(default_dir: &Path) -> PathBuf {
             }
         }
     }
-    default_dir.to_path_buf()
+    bank_manager::normalize_display_path(default_dir.to_path_buf())
 }
 
 fn save_configured_data_dir(default_dir: &Path, custom_dir: Option<&Path>) -> Result<(), String> {
@@ -88,6 +92,27 @@ fn save_configured_data_dir(default_dir: &Path, custom_dir: Option<&Path>) -> Re
     Ok(())
 }
 
+fn load_audio_cpu_config(default_dir: &Path) -> AudioCpuConfig {
+    let cfg_path = default_dir.join("audio_config.json");
+    if let Ok(text) = std::fs::read_to_string(&cfg_path) {
+        if let Ok(cfg) = serde_json::from_str::<AudioCpuConfig>(&text) {
+            return cfg;
+        }
+    }
+    AudioCpuConfig::default()
+}
+
+fn save_audio_cpu_config(default_dir: &Path, cfg: &AudioCpuConfig) -> Result<(), String> {
+    std::fs::create_dir_all(default_dir)
+        .map_err(|e| format!("Failed to prepare config directory: {}", e))?;
+    let cfg_path = default_dir.join("audio_config.json");
+    let json = serde_json::to_string_pretty(cfg)
+        .map_err(|e| format!("Failed to serialize audio config: {}", e))?;
+    std::fs::write(&cfg_path, json)
+        .map_err(|e| format!("Failed to save audio config: {}", e))?;
+    Ok(())
+}
+
 pub struct AppState {
     pub audio: Arc<AudioEngine>,
     pub midi: Arc<MidiRouter>,
@@ -96,26 +121,31 @@ pub struct AppState {
     pub loaded_e4b: Mutex<Option<ParsedE4bBank>>,
 }
 
-fn snapshot_rack(state: &AppState) -> FullRackState {
-    let chs = state.audio.shadow_channels.lock().unwrap();
-    let channels: Vec<ChannelSnapshot> = chs
-        .iter()
-        .enumerate()
-        .map(|(index, c)| ChannelSnapshot {
-            index,
-            program: c.program.clone(),
-            mix: c.mix,
-        })
-        .collect();
-    let bus_config = state.audio.shadow_bus_cfg.lock().unwrap().clone();
+fn snapshot_rack_parts(
+    audio: &AudioEngine,
+    bank: &Mutex<BankManager>,
+    default_data_dir: &Path,
+) -> FullRackState {
+    let channels: Vec<ChannelSnapshot> = {
+        let chs = lock_unpoisoned(&audio.shadow_channels);
+        chs.iter()
+            .enumerate()
+            .map(|(index, c)| ChannelSnapshot {
+                index,
+                program: c.program.clone(),
+                mix: c.mix,
+            })
+            .collect()
+    };
+    let bus_config = lock_unpoisoned(&audio.shadow_bus_cfg).clone();
     let (banks, active_bank_id, presets, categories, data_dir, is_custom_data_dir) = {
-        let bm = state.bank.lock().unwrap();
+        let bm = lock_unpoisoned(bank);
         let is_custom = match (
             std::fs::canonicalize(&bm.base_dir),
-            std::fs::canonicalize(&state.default_data_dir),
+            std::fs::canonicalize(default_data_dir),
         ) {
             (Ok(a), Ok(b)) => a != b,
-            _ => bm.base_dir != state.default_data_dir,
+            _ => bm.base_dir != default_data_dir,
         };
         (
             bm.list_banks(),
@@ -129,11 +159,11 @@ fn snapshot_rack(state: &AppState) -> FullRackState {
     let mut macro_ccs = [0u8; NUM_MACROS];
     let mut macro_values = [0.0f32; NUM_MACROS];
     for i in 0..NUM_MACROS {
-        macro_ccs[i] = state.audio.telemetry.macro_ccs[i].load(Ordering::Relaxed);
+        macro_ccs[i] = audio.telemetry.macro_ccs[i].load(Ordering::Relaxed);
         macro_values[i] =
-            (state.audio.telemetry.macro_values[i].load(Ordering::Relaxed) as f32) / 10000.0;
+            (audio.telemetry.macro_values[i].load(Ordering::Relaxed) as f32) / 10000.0;
     }
-    let bpm = (state.audio.telemetry.bpm_hundredths.load(Ordering::Relaxed) as f32) / 100.0;
+    let bpm = (audio.telemetry.bpm_hundredths.load(Ordering::Relaxed) as f32) / 100.0;
     FullRackState {
         channels,
         bus_config,
@@ -154,14 +184,14 @@ fn apply_channel_program(audio: &AudioEngine, channel: usize, program: ChannelPr
         return;
     }
     {
-        let mut chs = audio.shadow_channels.lock().unwrap();
+        let mut chs = lock_unpoisoned(&audio.shadow_channels);
         chs[channel].mix.aux_a_send = program.fx.master_fx1_send.clamp(0.0, 1.0);
         chs[channel].mix.aux_b_send = program.fx.master_fx2_send.clamp(0.0, 1.0);
         chs[channel].program = program.clone();
     }
     audio.send(AudioCommand::SetChannelProgram {
         channel,
-        program: Box::new(program),
+        program: Arc::new(program),
     });
 }
 
@@ -180,8 +210,15 @@ fn subscribe_telemetry(state: State<'_, AppState>, on_frame: Channel<TelemetryFr
 }
 
 #[tauri::command]
-fn get_full_state(state: State<'_, AppState>) -> FullRackState {
-    snapshot_rack(&state)
+async fn get_full_state(state: State<'_, AppState>) -> Result<FullRackState, String> {
+    let audio = Arc::clone(&state.audio);
+    let bank = Arc::clone(&state.bank);
+    let default_data_dir = state.default_data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        snapshot_rack_parts(&audio, &bank, &default_data_dir)
+    })
+    .await
+    .map_err(|e| format!("Failed to read rack state: {}", e))
 }
 
 #[tauri::command]
@@ -205,6 +242,28 @@ fn audio_configure(
     state
         .audio
         .configure(driver, device, sample_rate, buffer_size)
+}
+
+#[tauri::command]
+fn audio_set_cpu_config(
+    state: State<'_, AppState>,
+    dsp_threads: u32,
+    app_max_cores: u32,
+    idle_sleep: bool,
+) -> Result<AudioHardwareInfo, String> {
+    let cfg = AudioCpuConfig {
+        dsp_threads,
+        app_max_cores,
+        idle_sleep,
+    };
+    let info = state.audio.set_cpu_config(cfg)?;
+    let persisted = AudioCpuConfig {
+        dsp_threads: info.dsp_threads_setting,
+        app_max_cores: info.app_max_cores,
+        idle_sleep: info.idle_sleep,
+    };
+    let _ = save_audio_cpu_config(&state.default_data_dir, &persisted);
+    Ok(info)
 }
 
 #[tauri::command]
@@ -260,7 +319,7 @@ fn midi_arm_macro_learn(state: State<'_, AppState>, index: Option<u8>) {
 fn channel_set_mix(state: State<'_, AppState>, channel: usize, mix: ChannelMix) {
     if channel < NUM_CHANNELS {
         {
-            let mut chs = state.audio.shadow_channels.lock().unwrap();
+            let mut chs = lock_unpoisoned(&state.audio.shadow_channels);
             chs[channel].mix = mix;
             chs[channel].program.fx.master_fx1_send = mix.aux_a_send.clamp(0.0, 1.0);
             chs[channel].program.fx.master_fx2_send = mix.aux_b_send.clamp(0.0, 1.0);
@@ -273,7 +332,7 @@ fn channel_set_mix(state: State<'_, AppState>, channel: usize, mix: ChannelMix) 
 fn channel_set_fx(state: State<'_, AppState>, channel: usize, fx: PresetFxConfig) {
     if channel < NUM_CHANNELS {
         {
-            let mut chs = state.audio.shadow_channels.lock().unwrap();
+            let mut chs = lock_unpoisoned(&state.audio.shadow_channels);
             chs[channel].program.fx = fx;
             chs[channel].mix.aux_a_send = fx.master_fx1_send.clamp(0.0, 1.0);
             chs[channel].mix.aux_b_send = fx.master_fx2_send.clamp(0.0, 1.0);
@@ -285,7 +344,7 @@ fn channel_set_fx(state: State<'_, AppState>, channel: usize, fx: PresetFxConfig
 #[tauri::command]
 fn channel_set_filter(state: State<'_, AppState>, channel: usize, filter: ZPlaneParams) {
     if channel < NUM_CHANNELS {
-        state.audio.shadow_channels.lock().unwrap()[channel]
+        lock_unpoisoned(&state.audio.shadow_channels)[channel]
             .program
             .filter = filter;
         state
@@ -297,7 +356,7 @@ fn channel_set_filter(state: State<'_, AppState>, channel: usize, filter: ZPlane
 #[tauri::command]
 fn channel_set_synth(state: State<'_, AppState>, channel: usize, synth: SynthConfig) {
     if channel < NUM_CHANNELS {
-        state.audio.shadow_channels.lock().unwrap()[channel]
+        lock_unpoisoned(&state.audio.shadow_channels)[channel]
             .program
             .synth = synth;
         state
@@ -310,7 +369,7 @@ fn channel_set_synth(state: State<'_, AppState>, channel: usize, synth: SynthCon
 fn channel_set_env(state: State<'_, AppState>, channel: usize, env_idx: u8, env: EnvParams) {
     if channel < NUM_CHANNELS {
         {
-            let mut chs = state.audio.shadow_channels.lock().unwrap();
+            let mut chs = lock_unpoisoned(&state.audio.shadow_channels);
             match env_idx {
                 0 => chs[channel].program.env1 = env,
                 1 => chs[channel].program.env2 = env,
@@ -329,7 +388,7 @@ fn channel_set_env(state: State<'_, AppState>, channel: usize, env_idx: u8, env:
 fn channel_set_lfo(state: State<'_, AppState>, channel: usize, lfo_idx: u8, lfo: LfoParams) {
     if channel < NUM_CHANNELS {
         {
-            let mut chs = state.audio.shadow_channels.lock().unwrap();
+            let mut chs = lock_unpoisoned(&state.audio.shadow_channels);
             if lfo_idx == 0 {
                 chs[channel].program.lfo1 = lfo;
             } else {
@@ -352,7 +411,7 @@ fn channel_set_mod_slot(
     slot: ModMatrixSlot,
 ) {
     if channel < NUM_CHANNELS && slot_idx < 16 {
-        state.audio.shadow_channels.lock().unwrap()[channel]
+        lock_unpoisoned(&state.audio.shadow_channels)[channel]
             .program
             .mod_matrix[slot_idx] = slot;
         state.audio.send(AudioCommand::SetChannelModSlot {
@@ -374,7 +433,7 @@ fn channel_set_program(
         return Err("Invalid channel".to_string());
     }
     if keep_zones {
-        let chs = state.audio.shadow_channels.lock().unwrap();
+        let chs = lock_unpoisoned(&state.audio.shadow_channels);
         let existing_zones = chs[channel].program.zones.clone();
         if !existing_zones.is_empty() {
             program.zones = existing_zones;
@@ -384,7 +443,7 @@ fn channel_set_program(
         program.zones.clear();
     }
     apply_channel_program(&state.audio, channel, program);
-    let chs = state.audio.shadow_channels.lock().unwrap();
+    let chs = lock_unpoisoned(&state.audio.shadow_channels);
     Ok(ChannelSnapshot {
         index: channel,
         program: chs[channel].program.clone(),
@@ -416,7 +475,7 @@ fn channel_trigger_note(
 
 #[tauri::command]
 fn bus_set_config(state: State<'_, AppState>, config: BusMatrixConfig) {
-    *state.audio.shadow_bus_cfg.lock().unwrap() = config.clone();
+    *lock_unpoisoned(&state.audio.shadow_bus_cfg) = config.clone();
     state.audio.send(AudioCommand::SetBusConfig(config));
 }
 
@@ -443,7 +502,7 @@ fn channel_update_zone(
         return Err("Invalid channel".to_string());
     }
     let updated_prog = {
-        let mut chs = state.audio.shadow_channels.lock().unwrap();
+        let mut chs = lock_unpoisoned(&state.audio.shadow_channels);
         let prog = &mut chs[channel].program;
         let z = prog
             .zones
@@ -467,9 +526,9 @@ fn channel_update_zone(
     };
     state.audio.send(AudioCommand::SetChannelProgram {
         channel,
-        program: Box::new(updated_prog.clone()),
+        program: Arc::new(updated_prog.clone()),
     });
-    let mix = state.audio.shadow_channels.lock().unwrap()[channel].mix;
+    let mix = lock_unpoisoned(&state.audio.shadow_channels)[channel].mix;
     Ok(ChannelSnapshot {
         index: channel,
         program: updated_prog,
@@ -487,7 +546,7 @@ fn channel_remove_zone(
         return Err("Invalid channel".to_string());
     }
     let updated_prog = {
-        let mut chs = state.audio.shadow_channels.lock().unwrap();
+        let mut chs = lock_unpoisoned(&state.audio.shadow_channels);
         let prog = &mut chs[channel].program;
         if zone_index < prog.zones.len() {
             prog.zones.remove(zone_index);
@@ -499,9 +558,9 @@ fn channel_remove_zone(
     };
     state.audio.send(AudioCommand::SetChannelProgram {
         channel,
-        program: Box::new(updated_prog.clone()),
+        program: Arc::new(updated_prog.clone()),
     });
-    let mix = state.audio.shadow_channels.lock().unwrap()[channel].mix;
+    let mix = lock_unpoisoned(&state.audio.shadow_channels)[channel].mix;
     Ok(ChannelSnapshot {
         index: channel,
         program: updated_prog,
@@ -539,7 +598,7 @@ async fn channel_add_wav_zone_dialog(
     let root = voice_engine::parse_note_from_filename(&sample.name).unwrap_or(60);
 
     let updated_prog = {
-        let mut chs = state.audio.shadow_channels.lock().unwrap();
+        let mut chs = lock_unpoisoned(&state.audio.shadow_channels);
         let prog = &mut chs[channel].program;
         let next_id = prog.zones.iter().map(|z| z.id).max().unwrap_or(0) + 1;
         prog.zones
@@ -549,9 +608,9 @@ async fn channel_add_wav_zone_dialog(
     };
     state.audio.send(AudioCommand::SetChannelProgram {
         channel,
-        program: Box::new(updated_prog.clone()),
+        program: Arc::new(updated_prog.clone()),
     });
-    let mix = state.audio.shadow_channels.lock().unwrap()[channel].mix;
+    let mix = lock_unpoisoned(&state.audio.shadow_channels)[channel].mix;
     Ok(Some(ChannelSnapshot {
         index: channel,
         program: updated_prog,
@@ -587,7 +646,7 @@ async fn channel_load_sfz_dialog(
         .map_err(|e| format!("Invalid path: {}", e))?;
     let prog = import_sfz_file(&path_buf)?;
     apply_channel_program(&state.audio, channel, prog.clone());
-    let mix = state.audio.shadow_channels.lock().unwrap()[channel].mix;
+    let mix = lock_unpoisoned(&state.audio.shadow_channels)[channel].mix;
     Ok(Some(ChannelSnapshot {
         index: channel,
         program: prog,
@@ -619,7 +678,7 @@ async fn channel_load_wav_folder_dialog(
         .map_err(|e| format!("Invalid folder path: {}", e))?;
     let prog = import_wav_folder(&path_buf)?;
     apply_channel_program(&state.audio, channel, prog.clone());
-    let mix = state.audio.shadow_channels.lock().unwrap()[channel].mix;
+    let mix = lock_unpoisoned(&state.audio.shadow_channels)[channel].mix;
     Ok(Some(ChannelSnapshot {
         index: channel,
         program: prog,
@@ -657,7 +716,7 @@ async fn e4b_open_bank_dialog(
         .map_err(|e| format!("E4B worker error: {}", e))??;
 
     let summary = parsed.summary.clone();
-    *state.loaded_e4b.lock().unwrap() = Some(parsed);
+    *lock_unpoisoned(&state.loaded_e4b) = Some(parsed);
     Ok(Some(summary))
 }
 
@@ -671,7 +730,7 @@ fn e4b_load_preset_to_channel(
         return Err("Invalid channel".to_string());
     }
     let prog = {
-        let guard = state.loaded_e4b.lock().unwrap();
+        let guard = lock_unpoisoned(&state.loaded_e4b);
         let bank = guard
             .as_ref()
             .ok_or_else(|| "No E4B bank currently loaded".to_string())?;
@@ -681,7 +740,7 @@ fn e4b_load_preset_to_channel(
             .ok_or_else(|| "E4B preset index out of range".to_string())?
     };
     apply_channel_program(&state.audio, channel, prog.clone());
-    let mix = state.audio.shadow_channels.lock().unwrap()[channel].mix;
+    let mix = lock_unpoisoned(&state.audio.shadow_channels)[channel].mix;
     Ok(ChannelSnapshot {
         index: channel,
         program: prog,
@@ -690,9 +749,9 @@ fn e4b_load_preset_to_channel(
 }
 
 #[tauri::command]
-fn e4b_load_bank_to_multi(state: State<'_, AppState>) -> Result<FullRackState, String> {
+async fn e4b_load_bank_to_multi(state: State<'_, AppState>) -> Result<FullRackState, String> {
     let programs = {
-        let guard = state.loaded_e4b.lock().unwrap();
+        let guard = lock_unpoisoned(&state.loaded_e4b);
         let bank = guard
             .as_ref()
             .ok_or_else(|| "No E4B bank currently loaded".to_string())?;
@@ -701,11 +760,18 @@ fn e4b_load_bank_to_multi(state: State<'_, AppState>) -> Result<FullRackState, S
     for (ch, prog) in programs.into_iter().take(NUM_CHANNELS).enumerate() {
         apply_channel_program(&state.audio, ch, prog);
     }
-    Ok(snapshot_rack(&state))
+    let audio = Arc::clone(&state.audio);
+    let bank = Arc::clone(&state.bank);
+    let default_data_dir = state.default_data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        snapshot_rack_parts(&audio, &bank, &default_data_dir)
+    })
+    .await
+    .map_err(|e| format!("State snapshot failed: {}", e))
 }
 
 #[tauri::command]
-fn e4b_merge_to_bank(
+async fn e4b_merge_to_bank(
     state: State<'_, AppState>,
     target_bank_id: Option<String>,
     new_bank_name: Option<String>,
@@ -713,7 +779,7 @@ fn e4b_merge_to_bank(
     collect_samples: bool,
 ) -> Result<FullRackState, String> {
     let (e4b_name, selected_programs) = {
-        let guard = state.loaded_e4b.lock().unwrap();
+        let guard = lock_unpoisoned(&state.loaded_e4b);
         let bank = guard
             .as_ref()
             .ok_or_else(|| "No E4B bank currently loaded".to_string())?;
@@ -729,52 +795,86 @@ fn e4b_merge_to_bank(
     if selected_programs.is_empty() {
         return Err("No presets selected to merge from E4B".to_string());
     }
-    {
-        let mut bm = state.bank.lock().unwrap();
-        let bank_id = if let Some(ref existing) = target_bank_id {
-            if !existing.trim().is_empty() {
-                existing.clone()
+    let audio = Arc::clone(&state.audio);
+    let bank = Arc::clone(&state.bank);
+    let default_data_dir = state.default_data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<FullRackState, String> {
+        {
+            let mut bm = lock_unpoisoned(&bank);
+            let bank_id = if let Some(ref existing) = target_bank_id {
+                if !existing.trim().is_empty() {
+                    existing.clone()
+                } else {
+                    let name = new_bank_name
+                        .as_deref()
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or(&e4b_name);
+                    bm.create_bank(name)?.id
+                }
             } else {
                 let name = new_bank_name
                     .as_deref()
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or(&e4b_name);
                 bm.create_bank(name)?.id
-            }
-        } else {
-            let name = new_bank_name
-                .as_deref()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or(&e4b_name);
-            bm.create_bank(name)?.id
-        };
-        bm.merge_programs_into_bank(&bank_id, &selected_programs, collect_samples)?;
-    }
-    Ok(snapshot_rack(&state))
+            };
+            bm.merge_programs_into_bank(&bank_id, &selected_programs, collect_samples)?;
+        }
+        Ok(snapshot_rack_parts(&audio, &bank, &default_data_dir))
+    })
+    .await
+    .map_err(|e| format!("E4B merge task failed: {}", e))?
 }
 
 // ==================== BANK MANAGEMENT & IMPORT/EXPORT COMMANDS ====================
 
 #[tauri::command]
-fn bank_select(state: State<'_, AppState>, bank_id: String) -> Result<FullRackState, String> {
-    state.bank.lock().unwrap().select_bank(&bank_id)?;
-    Ok(snapshot_rack(&state))
+async fn bank_select(
+    state: State<'_, AppState>,
+    bank_id: String,
+) -> Result<FullRackState, String> {
+    let audio = Arc::clone(&state.audio);
+    let bank = Arc::clone(&state.bank);
+    let default_data_dir = state.default_data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<FullRackState, String> {
+        lock_unpoisoned(&bank).select_bank(&bank_id)?;
+        Ok(snapshot_rack_parts(&audio, &bank, &default_data_dir))
+    })
+    .await
+    .map_err(|e| format!("Bank select task failed: {}", e))?
 }
 
 #[tauri::command]
-fn bank_create(state: State<'_, AppState>, name: String) -> Result<FullRackState, String> {
-    state.bank.lock().unwrap().create_bank(&name)?;
-    Ok(snapshot_rack(&state))
+async fn bank_create(state: State<'_, AppState>, name: String) -> Result<FullRackState, String> {
+    let audio = Arc::clone(&state.audio);
+    let bank = Arc::clone(&state.bank);
+    let default_data_dir = state.default_data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<FullRackState, String> {
+        lock_unpoisoned(&bank).create_bank(&name)?;
+        Ok(snapshot_rack_parts(&audio, &bank, &default_data_dir))
+    })
+    .await
+    .map_err(|e| format!("Bank create task failed: {}", e))?
 }
 
 #[tauri::command]
-fn bank_delete(state: State<'_, AppState>, bank_id: String) -> Result<FullRackState, String> {
-    state.bank.lock().unwrap().delete_bank(&bank_id)?;
-    Ok(snapshot_rack(&state))
+async fn bank_delete(
+    state: State<'_, AppState>,
+    bank_id: String,
+) -> Result<FullRackState, String> {
+    let audio = Arc::clone(&state.audio);
+    let bank = Arc::clone(&state.bank);
+    let default_data_dir = state.default_data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<FullRackState, String> {
+        lock_unpoisoned(&bank).delete_bank(&bank_id)?;
+        Ok(snapshot_rack_parts(&audio, &bank, &default_data_dir))
+    })
+    .await
+    .map_err(|e| format!("Bank delete task failed: {}", e))?
 }
 
 #[tauri::command]
-fn bank_save_channel_preset(
+async fn bank_save_channel_preset(
     state: State<'_, AppState>,
     channel: usize,
     bank_id: String,
@@ -784,79 +884,108 @@ fn bank_save_channel_preset(
     if channel >= NUM_CHANNELS {
         return Err("Invalid channel".to_string());
     }
-    let mut prog = state.audio.shadow_channels.lock().unwrap()[channel]
+    let mut prog = lock_unpoisoned(&state.audio.shadow_channels)[channel]
         .program
         .clone();
     if !preset_name.trim().is_empty() {
         prog.name = preset_name.trim().to_string();
-        state.audio.shadow_channels.lock().unwrap()[channel]
+        lock_unpoisoned(&state.audio.shadow_channels)[channel]
             .program
             .name = prog.name.clone();
     }
-    state
-        .bank
-        .lock()
-        .unwrap()
-        .save_preset_to_bank(&bank_id, &prog, collect_samples)?;
-    Ok(snapshot_rack(&state))
+    let audio = Arc::clone(&state.audio);
+    let bank = Arc::clone(&state.bank);
+    let default_data_dir = state.default_data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<FullRackState, String> {
+        lock_unpoisoned(&bank).save_preset_to_bank(&bank_id, &prog, collect_samples)?;
+        Ok(snapshot_rack_parts(&audio, &bank, &default_data_dir))
+    })
+    .await
+    .map_err(|e| format!("Preset save task failed: {}", e))?
 }
 
 #[tauri::command]
-fn bank_remove_preset(
+async fn bank_remove_preset(
     state: State<'_, AppState>,
     bank_id: String,
     preset_index: usize,
 ) -> Result<FullRackState, String> {
-    state
-        .bank
-        .lock()
-        .unwrap()
-        .remove_preset_from_bank(&bank_id, preset_index)?;
-    Ok(snapshot_rack(&state))
+    let audio = Arc::clone(&state.audio);
+    let bank = Arc::clone(&state.bank);
+    let default_data_dir = state.default_data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<FullRackState, String> {
+        lock_unpoisoned(&bank).remove_preset_from_bank(&bank_id, preset_index)?;
+        Ok(snapshot_rack_parts(&audio, &bank, &default_data_dir))
+    })
+    .await
+    .map_err(|e| format!("Preset remove task failed: {}", e))?
 }
 
 #[tauri::command]
-fn bank_assign_category(
+async fn bank_assign_category(
     state: State<'_, AppState>,
     bank_id: String,
     preset_indices: Vec<usize>,
     category: String,
 ) -> Result<FullRackState, String> {
-    state
-        .bank
-        .lock()
-        .unwrap()
-        .assign_category_to_presets(&bank_id, &preset_indices, &category)?;
-    Ok(snapshot_rack(&state))
+    let audio = Arc::clone(&state.audio);
+    let bank = Arc::clone(&state.bank);
+    let default_data_dir = state.default_data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<FullRackState, String> {
+        lock_unpoisoned(&bank).assign_category_to_presets(&bank_id, &preset_indices, &category)?;
+        Ok(snapshot_rack_parts(&audio, &bank, &default_data_dir))
+    })
+    .await
+    .map_err(|e| format!("Category assign task failed: {}", e))?
 }
 
 #[tauri::command]
-fn bank_category_add(state: State<'_, AppState>, name: String) -> Result<FullRackState, String> {
-    state.bank.lock().unwrap().add_category(&name)?;
-    Ok(snapshot_rack(&state))
+async fn bank_category_add(
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<FullRackState, String> {
+    let audio = Arc::clone(&state.audio);
+    let bank = Arc::clone(&state.bank);
+    let default_data_dir = state.default_data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<FullRackState, String> {
+        lock_unpoisoned(&bank).add_category(&name)?;
+        Ok(snapshot_rack_parts(&audio, &bank, &default_data_dir))
+    })
+    .await
+    .map_err(|e| format!("Category add task failed: {}", e))?
 }
 
 #[tauri::command]
-fn bank_category_rename(
+async fn bank_category_rename(
     state: State<'_, AppState>,
     old_name: String,
     new_name: String,
 ) -> Result<FullRackState, String> {
-    state
-        .bank
-        .lock()
-        .unwrap()
-        .rename_category(&old_name, &new_name)?;
-    Ok(snapshot_rack(&state))
+    let audio = Arc::clone(&state.audio);
+    let bank = Arc::clone(&state.bank);
+    let default_data_dir = state.default_data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<FullRackState, String> {
+        lock_unpoisoned(&bank).rename_category(&old_name, &new_name)?;
+        Ok(snapshot_rack_parts(&audio, &bank, &default_data_dir))
+    })
+    .await
+    .map_err(|e| format!("Category rename task failed: {}", e))?
 }
 
 #[tauri::command]
-fn bank_category_delete(
+async fn bank_category_delete(
     state: State<'_, AppState>,
     name: String,
 ) -> Result<FullRackState, String> {
-    state.bank.lock().unwrap().delete_category(&name)?;
-    Ok(snapshot_rack(&state))
+    let audio = Arc::clone(&state.audio);
+    let bank = Arc::clone(&state.bank);
+    let default_data_dir = state.default_data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<FullRackState, String> {
+        lock_unpoisoned(&bank).delete_category(&name)?;
+        Ok(snapshot_rack_parts(&audio, &bank, &default_data_dir))
+    })
+    .await
+    .map_err(|e| format!("Category delete task failed: {}", e))?
 }
 
 #[tauri::command]
@@ -866,17 +995,26 @@ async fn bank_export_dialog(
     bank_id: String,
     collect_samples: bool,
 ) -> Result<Option<String>, String> {
-    let default_dir = state.bank.lock().unwrap().banks_dir.clone();
+    let default_dir = lock_unpoisoned(&state.bank).banks_dir.clone();
     let default_name = format!("{}.x3bank.json", bank_id.replace(' ', "_"));
     let app_clone = app.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        app_clone
-            .dialog()
-            .file()
-            .set_directory(default_dir)
-            .set_file_name(default_name)
-            .add_filter("SY.CORE Z-16 Preset Bank (.x3bank.json)", &["json"])
-            .blocking_save_file()
+        if default_dir.is_dir() {
+            app_clone
+                .dialog()
+                .file()
+                .set_directory(default_dir)
+                .set_file_name(default_name)
+                .add_filter("SY.CORE Z-16 Preset Bank (.x3bank.json)", &["json"])
+                .blocking_save_file()
+        } else {
+            app_clone
+                .dialog()
+                .file()
+                .set_file_name(default_name)
+                .add_filter("SY.CORE Z-16 Preset Bank (.x3bank.json)", &["json"])
+                .blocking_save_file()
+        }
     })
     .await
     .map_err(|e| format!("Dialog error: {}", e))?;
@@ -887,11 +1025,12 @@ async fn bank_export_dialog(
     let path_buf = file_path
         .into_path()
         .map_err(|e| format!("Invalid export path: {}", e))?;
-    let exported = state
-        .bank
-        .lock()
-        .unwrap()
-        .export_bank_to_path(&bank_id, &path_buf, collect_samples)?;
+    let bank = Arc::clone(&state.bank);
+    let exported = tauri::async_runtime::spawn_blocking(move || {
+        lock_unpoisoned(&bank).export_bank_to_path(&bank_id, &path_buf, collect_samples)
+    })
+    .await
+    .map_err(|e| format!("Bank export task failed: {}", e))??;
     Ok(Some(exported))
 }
 
@@ -901,17 +1040,26 @@ async fn bank_export_compact_dialog(
     state: State<'_, AppState>,
     bank_id: String,
 ) -> Result<Option<String>, String> {
-    let default_dir = state.bank.lock().unwrap().banks_dir.clone();
+    let default_dir = lock_unpoisoned(&state.bank).banks_dir.clone();
     let default_name = format!("{}_list.json", bank_id.replace(' ', "_"));
     let app_clone = app.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        app_clone
-            .dialog()
-            .file()
-            .set_directory(default_dir)
-            .set_file_name(default_name)
-            .add_filter("Compact Preset List (.json)", &["json"])
-            .blocking_save_file()
+        if default_dir.is_dir() {
+            app_clone
+                .dialog()
+                .file()
+                .set_directory(default_dir)
+                .set_file_name(default_name)
+                .add_filter("Compact Preset List (.json)", &["json"])
+                .blocking_save_file()
+        } else {
+            app_clone
+                .dialog()
+                .file()
+                .set_file_name(default_name)
+                .add_filter("Compact Preset List (.json)", &["json"])
+                .blocking_save_file()
+        }
     })
     .await
     .map_err(|e| format!("Dialog error: {}", e))?;
@@ -922,11 +1070,12 @@ async fn bank_export_compact_dialog(
     let path_buf = file_path
         .into_path()
         .map_err(|e| format!("Invalid export path: {}", e))?;
-    let exported = state
-        .bank
-        .lock()
-        .unwrap()
-        .export_bank_compact_to_path(&bank_id, &path_buf)?;
+    let bank = Arc::clone(&state.bank);
+    let exported = tauri::async_runtime::spawn_blocking(move || {
+        lock_unpoisoned(&bank).export_bank_compact_to_path(&bank_id, &path_buf)
+    })
+    .await
+    .map_err(|e| format!("Compact export task failed: {}", e))??;
     Ok(Some(exported))
 }
 
@@ -936,14 +1085,21 @@ async fn bank_set_data_dir_dialog(
     state: State<'_, AppState>,
     copy_existing: bool,
 ) -> Result<Option<FullRackState>, String> {
-    let start_dir = state.bank.lock().unwrap().base_dir.clone();
+    let (start_dir, prev_active) = {
+        let bm = lock_unpoisoned(&state.bank);
+        (bm.base_dir.clone(), bm.active_bank_id.clone())
+    };
     let app_clone = app.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        app_clone
-            .dialog()
-            .file()
-            .set_directory(start_dir)
-            .blocking_pick_folder()
+        if start_dir.is_dir() {
+            app_clone
+                .dialog()
+                .file()
+                .set_directory(start_dir)
+                .blocking_pick_folder()
+        } else {
+            app_clone.dialog().file().blocking_pick_folder()
+        }
     })
     .await
     .map_err(|e| format!("Dialog error: {}", e))?;
@@ -951,44 +1107,77 @@ async fn bank_set_data_dir_dialog(
     let Some(folder_path) = picked else {
         return Ok(None);
     };
-    let new_dir = folder_path
-        .into_path()
-        .map_err(|e| format!("Invalid folder path: {}", e))?;
+    let new_dir = bank_manager::normalize_display_path(
+        folder_path
+            .into_path()
+            .map_err(|e| format!("Invalid folder path: {}", e))?,
+    );
 
-    state
-        .bank
-        .lock()
-        .unwrap()
-        .switch_base_dir(new_dir.clone(), copy_existing)?;
+    let audio = Arc::clone(&state.audio);
+    let bank = Arc::clone(&state.bank);
+    let default_data_dir = state.default_data_dir.clone();
 
-    let is_default = match (
-        std::fs::canonicalize(&new_dir),
-        std::fs::canonicalize(&state.default_data_dir),
-    ) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => new_dir == state.default_data_dir,
-    };
-    save_configured_data_dir(
-        &state.default_data_dir,
-        if is_default { None } else { Some(&new_dir) },
-    )?;
+    let snapshot = tauri::async_runtime::spawn_blocking(move || -> Result<FullRackState, String> {
+        let old_base_dir = lock_unpoisoned(&bank).base_dir.clone();
+        let (next_bm, _warnings) = BankManager::prepare_switched_manager(
+            &old_base_dir,
+            &prev_active,
+            new_dir,
+            copy_existing,
+        )?;
+        let final_dir = next_bm.base_dir.clone();
+        {
+            let mut bm = lock_unpoisoned(&bank);
+            *bm = next_bm;
+        }
+        let is_default = match (
+            std::fs::canonicalize(&final_dir),
+            std::fs::canonicalize(&default_data_dir),
+        ) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => final_dir == default_data_dir,
+        };
+        save_configured_data_dir(
+            &default_data_dir,
+            if is_default { None } else { Some(&final_dir) },
+        )?;
+        Ok(snapshot_rack_parts(&audio, &bank, &default_data_dir))
+    })
+    .await
+    .map_err(|e| format!("Folder switch task failed: {}", e))??;
 
-    Ok(Some(snapshot_rack(&state)))
+    Ok(Some(snapshot))
 }
 
 #[tauri::command]
-fn bank_reset_data_dir(
+async fn bank_reset_data_dir(
     state: State<'_, AppState>,
     copy_existing: bool,
 ) -> Result<FullRackState, String> {
-    let target = state.default_data_dir.clone();
-    state
-        .bank
-        .lock()
-        .unwrap()
-        .switch_base_dir(target, copy_existing)?;
-    save_configured_data_dir(&state.default_data_dir, None)?;
-    Ok(snapshot_rack(&state))
+    let audio = Arc::clone(&state.audio);
+    let bank = Arc::clone(&state.bank);
+    let default_data_dir = state.default_data_dir.clone();
+
+    tauri::async_runtime::spawn_blocking(move || -> Result<FullRackState, String> {
+        let (old_base_dir, prev_active) = {
+            let bm = lock_unpoisoned(&bank);
+            (bm.base_dir.clone(), bm.active_bank_id.clone())
+        };
+        let (next_bm, _warnings) = BankManager::prepare_switched_manager(
+            &old_base_dir,
+            &prev_active,
+            default_data_dir.clone(),
+            copy_existing,
+        )?;
+        {
+            let mut bm = lock_unpoisoned(&bank);
+            *bm = next_bm;
+        }
+        save_configured_data_dir(&default_data_dir, None)?;
+        Ok(snapshot_rack_parts(&audio, &bank, &default_data_dir))
+    })
+    .await
+    .map_err(|e| format!("Folder reset task failed: {}", e))?
 }
 
 #[tauri::command]
@@ -998,15 +1187,23 @@ async fn bank_import_dialog(
     merge_into_bank_id: Option<String>,
     collect_samples: bool,
 ) -> Result<Option<FullRackState>, String> {
-    let default_dir = state.bank.lock().unwrap().banks_dir.clone();
+    let default_dir = lock_unpoisoned(&state.bank).banks_dir.clone();
     let app_clone = app.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        app_clone
-            .dialog()
-            .file()
-            .set_directory(default_dir)
-            .add_filter("SY.CORE Z-16 Bank or Preset (.json)", &["json"])
-            .blocking_pick_file()
+        if default_dir.is_dir() {
+            app_clone
+                .dialog()
+                .file()
+                .set_directory(default_dir)
+                .add_filter("SY.CORE Z-16 Bank or Preset (.json)", &["json"])
+                .blocking_pick_file()
+        } else {
+            app_clone
+                .dialog()
+                .file()
+                .add_filter("SY.CORE Z-16 Bank or Preset (.json)", &["json"])
+                .blocking_pick_file()
+        }
     })
     .await
     .map_err(|e| format!("Dialog error: {}", e))?;
@@ -1018,18 +1215,26 @@ async fn bank_import_dialog(
         .into_path()
         .map_err(|e| format!("Invalid import path: {}", e))?;
 
-    state.bank.lock().unwrap().import_bank_from_path(
-        &path_buf,
-        merge_into_bank_id.as_deref(),
-        collect_samples,
-    )?;
-    Ok(Some(snapshot_rack(&state)))
+    let audio = Arc::clone(&state.audio);
+    let bank = Arc::clone(&state.bank);
+    let default_data_dir = state.default_data_dir.clone();
+    let snapshot = tauri::async_runtime::spawn_blocking(move || -> Result<FullRackState, String> {
+        lock_unpoisoned(&bank).import_bank_from_path(
+            &path_buf,
+            merge_into_bank_id.as_deref(),
+            collect_samples,
+        )?;
+        Ok(snapshot_rack_parts(&audio, &bank, &default_data_dir))
+    })
+    .await
+    .map_err(|e| format!("Bank import task failed: {}", e))??;
+    Ok(Some(snapshot))
 }
 
 // ==================== PRESET & MULTI-SETUP BANK COMMANDS ====================
 
 #[tauri::command]
-fn preset_load_to_channel(
+async fn preset_load_to_channel(
     state: State<'_, AppState>,
     channel: usize,
     preset_index: usize,
@@ -1037,15 +1242,21 @@ fn preset_load_to_channel(
     if channel >= NUM_CHANNELS {
         return Err("Invalid channel".to_string());
     }
-    let prog = state.bank.lock().unwrap().load_preset_by_index(preset_index)?;
-    apply_channel_program(&state.audio, channel, prog.clone());
-    state.audio.telemetry.ch_preset_idx[channel].store(preset_index as u32, Ordering::Relaxed);
-    let mix = state.audio.shadow_channels.lock().unwrap()[channel].mix;
-    Ok(ChannelSnapshot {
-        index: channel,
-        program: prog,
-        mix,
+    let audio = Arc::clone(&state.audio);
+    let bank = Arc::clone(&state.bank);
+    tauri::async_runtime::spawn_blocking(move || -> Result<ChannelSnapshot, String> {
+        let prog = lock_unpoisoned(&bank).load_preset_by_index(preset_index)?;
+        apply_channel_program(&audio, channel, prog.clone());
+        audio.telemetry.ch_preset_idx[channel].store(preset_index as u32, Ordering::Relaxed);
+        let mix = lock_unpoisoned(&audio.shadow_channels)[channel].mix;
+        Ok(ChannelSnapshot {
+            index: channel,
+            program: prog,
+            mix,
+        })
     })
+    .await
+    .map_err(|e| format!("Preset load task failed: {}", e))?
 }
 
 #[tauri::command]
@@ -1074,14 +1285,21 @@ async fn preset_load_json_dialog(
     let path_buf = file_path
         .into_path()
         .map_err(|e| format!("Invalid path: {}", e))?;
-    let prog = state.bank.lock().unwrap().load_preset_from_path(&path_buf)?;
-    apply_channel_program(&state.audio, channel, prog.clone());
-    let mix = state.audio.shadow_channels.lock().unwrap()[channel].mix;
-    Ok(Some(ChannelSnapshot {
-        index: channel,
-        program: prog,
-        mix,
-    }))
+    let audio = Arc::clone(&state.audio);
+    let bank = Arc::clone(&state.bank);
+    let snap = tauri::async_runtime::spawn_blocking(move || -> Result<ChannelSnapshot, String> {
+        let prog = lock_unpoisoned(&bank).load_preset_from_path(&path_buf)?;
+        apply_channel_program(&audio, channel, prog.clone());
+        let mix = lock_unpoisoned(&audio.shadow_channels)[channel].mix;
+        Ok(ChannelSnapshot {
+            index: channel,
+            program: prog,
+            mix,
+        })
+    })
+    .await
+    .map_err(|e| format!("Preset load task failed: {}", e))??;
+    Ok(Some(snap))
 }
 
 #[tauri::command]
@@ -1095,27 +1313,36 @@ async fn preset_save_channel_dialog(
     if channel >= NUM_CHANNELS {
         return Err("Invalid channel".to_string());
     }
-    let mut prog = state.audio.shadow_channels.lock().unwrap()[channel]
+    let mut prog = lock_unpoisoned(&state.audio.shadow_channels)[channel]
         .program
         .clone();
     if !preset_name.trim().is_empty() {
         prog.name = preset_name.trim().to_string();
-        state.audio.shadow_channels.lock().unwrap()[channel]
+        lock_unpoisoned(&state.audio.shadow_channels)[channel]
             .program
             .name = prog.name.clone();
     }
 
-    let default_dir = state.bank.lock().unwrap().presets_dir.clone();
+    let default_dir = lock_unpoisoned(&state.bank).presets_dir.clone();
     let default_name = format!("{}.json", prog.name.replace(' ', "_"));
     let app_clone = app.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        app_clone
-            .dialog()
-            .file()
-            .set_directory(default_dir)
-            .set_file_name(default_name)
-            .add_filter("SY.CORE Z-16 Channel Preset", &["json"])
-            .blocking_save_file()
+        if default_dir.is_dir() {
+            app_clone
+                .dialog()
+                .file()
+                .set_directory(default_dir)
+                .set_file_name(default_name)
+                .add_filter("SY.CORE Z-16 Channel Preset", &["json"])
+                .blocking_save_file()
+        } else {
+            app_clone
+                .dialog()
+                .file()
+                .set_file_name(default_name)
+                .add_filter("SY.CORE Z-16 Channel Preset", &["json"])
+                .blocking_save_file()
+        }
     })
     .await
     .map_err(|e| format!("Dialog error: {}", e))?;
@@ -1126,11 +1353,12 @@ async fn preset_save_channel_dialog(
     let path_buf = file_path
         .into_path()
         .map_err(|e| format!("Invalid save path: {}", e))?;
-    let saved = state
-        .bank
-        .lock()
-        .unwrap()
-        .save_channel_preset(&path_buf, &prog, collect_samples)?;
+    let bank = Arc::clone(&state.bank);
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        lock_unpoisoned(&bank).save_channel_preset(&path_buf, &prog, collect_samples)
+    })
+    .await
+    .map_err(|e| format!("Preset save task failed: {}", e))??;
     Ok(Some(saved))
 }
 
@@ -1141,7 +1369,7 @@ async fn multi_save_dialog(
     multi_name: String,
     collect_samples: bool,
 ) -> Result<Option<String>, String> {
-    let default_dir = state.bank.lock().unwrap().multis_dir.clone();
+    let default_dir = lock_unpoisoned(&state.bank).multis_dir.clone();
     let clean_name = if multi_name.trim().is_empty() {
         "SYCORE_Z16_Multi".to_string()
     } else {
@@ -1150,13 +1378,22 @@ async fn multi_save_dialog(
     let file_name = format!("{}.json", clean_name.replace(' ', "_"));
     let app_clone = app.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        app_clone
-            .dialog()
-            .file()
-            .set_directory(default_dir)
-            .set_file_name(file_name)
-            .add_filter("SY.CORE Z-16 Multi-Setup", &["json"])
-            .blocking_save_file()
+        if default_dir.is_dir() {
+            app_clone
+                .dialog()
+                .file()
+                .set_directory(default_dir)
+                .set_file_name(file_name)
+                .add_filter("SY.CORE Z-16 Multi-Setup", &["json"])
+                .blocking_save_file()
+        } else {
+            app_clone
+                .dialog()
+                .file()
+                .set_file_name(file_name)
+                .add_filter("SY.CORE Z-16 Multi-Setup", &["json"])
+                .blocking_save_file()
+        }
     })
     .await
     .map_err(|e| format!("Dialog error: {}", e))?;
@@ -1168,8 +1405,8 @@ async fn multi_save_dialog(
         .into_path()
         .map_err(|e| format!("Invalid save path: {}", e))?;
 
-    let chs = state.audio.shadow_channels.lock().unwrap().clone();
-    let bus_cfg = state.audio.shadow_bus_cfg.lock().unwrap().clone();
+    let chs = lock_unpoisoned(&state.audio.shadow_channels).clone();
+    let bus_cfg = lock_unpoisoned(&state.audio.shadow_bus_cfg).clone();
     let bpm = (state.audio.telemetry.bpm_hundredths.load(Ordering::Relaxed) as f32) / 100.0;
     let mut macro_ccs = [0u8; NUM_MACROS];
     let mut macro_vals = [0.0f32; NUM_MACROS];
@@ -1179,16 +1416,21 @@ async fn multi_save_dialog(
             (state.audio.telemetry.macro_values[i].load(Ordering::Relaxed) as f32) / 10000.0;
     }
 
-    let saved = state.bank.lock().unwrap().save_multi_setup(
-        &path_buf,
-        clean_name,
-        bpm,
-        &chs,
-        &bus_cfg,
-        &macro_ccs,
-        &macro_vals,
-        collect_samples,
-    )?;
+    let bank = Arc::clone(&state.bank);
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        lock_unpoisoned(&bank).save_multi_setup(
+            &path_buf,
+            clean_name,
+            bpm,
+            &chs,
+            &bus_cfg,
+            &macro_ccs,
+            &macro_vals,
+            collect_samples,
+        )
+    })
+    .await
+    .map_err(|e| format!("Multi save task failed: {}", e))??;
     Ok(Some(saved))
 }
 
@@ -1197,15 +1439,23 @@ async fn multi_load_dialog(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Option<FullRackState>, String> {
-    let default_dir = state.bank.lock().unwrap().multis_dir.clone();
+    let default_dir = lock_unpoisoned(&state.bank).multis_dir.clone();
     let app_clone = app.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        app_clone
-            .dialog()
-            .file()
-            .set_directory(default_dir)
-            .add_filter("SY.CORE Z-16 Multi-Setup", &["json"])
-            .blocking_pick_file()
+        if default_dir.is_dir() {
+            app_clone
+                .dialog()
+                .file()
+                .set_directory(default_dir)
+                .add_filter("SY.CORE Z-16 Multi-Setup", &["json"])
+                .blocking_pick_file()
+        } else {
+            app_clone
+                .dialog()
+                .file()
+                .add_filter("SY.CORE Z-16 Multi-Setup", &["json"])
+                .blocking_pick_file()
+        }
     })
     .await
     .map_err(|e| format!("Dialog error: {}", e))?;
@@ -1217,32 +1467,39 @@ async fn multi_load_dialog(
         .into_path()
         .map_err(|e| format!("Invalid load path: {}", e))?;
 
-    let setup = state.bank.lock().unwrap().load_multi_setup(Path::new(&path_buf))?;
+    let audio = Arc::clone(&state.audio);
+    let bank = Arc::clone(&state.bank);
+    let default_data_dir = state.default_data_dir.clone();
+    let snapshot = tauri::async_runtime::spawn_blocking(move || -> Result<FullRackState, String> {
+        let setup = lock_unpoisoned(&bank).load_multi_setup(Path::new(&path_buf))?;
 
-    state.audio.send(AudioCommand::SetBpm(setup.bpm));
-    *state.audio.shadow_bus_cfg.lock().unwrap() = setup.bus_config.clone();
-    state
-        .audio
-        .send(AudioCommand::SetBusConfig(setup.bus_config));
+        audio.send(AudioCommand::SetBpm(setup.bpm));
+        *lock_unpoisoned(&audio.shadow_bus_cfg) = setup.bus_config.clone();
+        audio.send(AudioCommand::SetBusConfig(setup.bus_config));
 
-    for (i, m) in setup.macros.iter().take(NUM_MACROS).enumerate() {
-        state.audio.telemetry.macro_ccs[i].store(m.cc.min(127), Ordering::Relaxed);
-        state.audio.send(AudioCommand::SetMacroValue {
-            index: i,
-            value: m.value,
-        });
-    }
+        for (i, m) in setup.macros.iter().take(NUM_MACROS).enumerate() {
+            audio.telemetry.macro_ccs[i].store(m.cc.min(127), Ordering::Relaxed);
+            audio.send(AudioCommand::SetMacroValue {
+                index: i,
+                value: m.value,
+            });
+        }
 
-    for (ch_idx, entry) in setup.channels.into_iter().take(NUM_CHANNELS).enumerate() {
-        apply_channel_program(&state.audio, ch_idx, entry.program);
-        state.audio.shadow_channels.lock().unwrap()[ch_idx].mix = entry.mix;
-        state.audio.send(AudioCommand::SetChannelMix {
-            channel: ch_idx,
-            mix: entry.mix,
-        });
-    }
+        for (ch_idx, entry) in setup.channels.into_iter().take(NUM_CHANNELS).enumerate() {
+            apply_channel_program(&audio, ch_idx, entry.program);
+            lock_unpoisoned(&audio.shadow_channels)[ch_idx].mix = entry.mix;
+            audio.send(AudioCommand::SetChannelMix {
+                channel: ch_idx,
+                mix: entry.mix,
+            });
+        }
 
-    Ok(Some(snapshot_rack(&state)))
+        Ok(snapshot_rack_parts(&audio, &bank, &default_data_dir))
+    })
+    .await
+    .map_err(|e| format!("Multi load task failed: {}", e))??;
+
+    Ok(Some(snapshot))
 }
 
 // ==================== TAURI ENTRYPOINT ====================
@@ -1252,14 +1509,16 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let default_data_dir = app
-                .path()
-                .app_data_dir()
-                .unwrap_or_else(|_| std::env::current_dir().unwrap_or_default().join("emu_x3_data"));
+            let default_data_dir = bank_manager::normalize_display_path(
+                app.path()
+                    .app_data_dir()
+                    .unwrap_or_else(|_| std::env::current_dir().unwrap_or_default().join("emu_x3_data")),
+            );
             let active_data_dir = load_configured_data_dir(&default_data_dir);
+            let initial_cpu_cfg = load_audio_cpu_config(&default_data_dir);
             let bank = Arc::new(Mutex::new(BankManager::new(active_data_dir)));
-            let initial_channels = bank.lock().unwrap().build_initial_channels();
-            let audio = Arc::new(AudioEngine::new(initial_channels));
+            let initial_channels = lock_unpoisoned(&bank).build_initial_channels();
+            let audio = Arc::new(AudioEngine::new(initial_channels, initial_cpu_cfg));
 
             let (pc_tx, pc_rx) = bounded::<(usize, u16, u8)>(64);
             let midi = Arc::new(MidiRouter::new(
@@ -1273,9 +1532,7 @@ pub fn run() {
             let bank_pc = Arc::clone(&bank);
             thread::spawn(move || {
                 while let Ok((channel, bank_sel, pc)) = pc_rx.recv() {
-                    match bank_pc
-                        .lock()
-                        .unwrap()
+                    match lock_unpoisoned(&bank_pc)
                         .load_preset_by_pc(bank_sel as usize, pc as usize)
                     {
                         Ok((resolved_idx, prog)) => {
@@ -1327,6 +1584,7 @@ pub fn run() {
             audio_get_info,
             audio_list_driver_devices,
             audio_configure,
+            audio_set_cpu_config,
             midi_list_devices,
             midi_connect_in,
             midi_panic,

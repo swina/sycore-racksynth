@@ -29,6 +29,26 @@ pub struct PresetBank {
     pub presets: Vec<ChannelProgram>,
 }
 
+#[derive(Debug, Deserialize)]
+struct PresetMetaLite {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    category: String,
+    #[serde(default)]
+    zones: Vec<serde::de::IgnoredAny>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PresetBankMetaLite {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    presets: Vec<PresetMetaLite>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BankInfo {
     pub id: String,
@@ -77,6 +97,20 @@ pub const DEFAULT_CATEGORIES: &[&str] = &[
     "User",
 ];
 
+pub fn normalize_display_path(p: PathBuf) -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        let s = p.to_string_lossy();
+        if let Some(stripped) = s.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{}", stripped));
+        }
+        if let Some(stripped) = s.strip_prefix(r"\\?\") {
+            return PathBuf::from(stripped);
+        }
+    }
+    p
+}
+
 pub struct BankManager {
     pub base_dir: PathBuf,
     pub presets_dir: PathBuf,
@@ -90,6 +124,7 @@ pub struct BankManager {
 
 impl BankManager {
     pub fn new(base_dir: PathBuf) -> Self {
+        let base_dir = normalize_display_path(base_dir);
         let _ = fs::create_dir_all(&base_dir);
         let presets_dir = base_dir.join("presets");
         let banks_dir = base_dir.join("banks");
@@ -176,11 +211,16 @@ impl BankManager {
         }
     }
 
-    pub fn switch_base_dir(
-        &mut self,
+    /// Prepares a new `BankManager` rooted at `new_base_dir` (optionally copying existing data)
+    /// completely off-lock so callers can run this inside `spawn_blocking` without ever blocking
+    /// or poisoning `state.bank`.
+    pub fn prepare_switched_manager(
+        old_base_dir: &Path,
+        prev_active_bank_id: &str,
         new_base_dir: PathBuf,
         copy_existing: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(Self, Vec<String>), String> {
+        let new_base_dir = normalize_display_path(new_base_dir);
         if new_base_dir.as_os_str().is_empty() {
             return Err("Storage directory path cannot be empty".to_string());
         }
@@ -191,37 +231,72 @@ impl BankManager {
                 e
             )
         })?;
+        // Verify write access to banks subfolder before copying
+        fs::create_dir_all(new_base_dir.join("banks")).map_err(|e| {
+            format!(
+                "Storage folder '{}' is not writable: {}",
+                new_base_dir.display(),
+                e
+            )
+        })?;
 
-        let same = match (fs::canonicalize(&self.base_dir), fs::canonicalize(&new_base_dir)) {
+        let same = match (fs::canonicalize(old_base_dir), fs::canonicalize(&new_base_dir)) {
             (Ok(a), Ok(b)) => a == b,
-            _ => self.base_dir == new_base_dir,
+            _ => old_base_dir == new_base_dir,
         };
-        if same {
-            return Ok(());
-        }
 
-        if copy_existing {
-            let skip_target = fs::canonicalize(&new_base_dir).unwrap_or_else(|_| new_base_dir.clone());
+        let mut warnings = Vec::new();
+        if !same && copy_existing {
+            let new_base_canon =
+                fs::canonicalize(&new_base_dir).unwrap_or_else(|_| new_base_dir.clone());
             for sub in ["banks", "presets", "multis"] {
-                let src_sub = self.base_dir.join(sub);
+                let src_sub = old_base_dir.join(sub);
                 if src_sub.is_dir() {
                     let dst_sub = new_base_dir.join(sub);
-                    copy_dir_no_overwrite(&src_sub, &dst_sub, &skip_target)?;
+                    let sub_same = match (fs::canonicalize(&src_sub), fs::canonicalize(&dst_sub)) {
+                        (Ok(a), Ok(b)) => a == b,
+                        _ => src_sub == dst_sub,
+                    };
+                    if sub_same {
+                        continue;
+                    }
+                    if let Err(e) = fs::create_dir_all(&dst_sub) {
+                        warnings.push(format!("Could not create '{}': {}", dst_sub.display(), e));
+                        continue;
+                    }
+                    let dst_sub_canon =
+                        fs::canonicalize(&dst_sub).unwrap_or_else(|_| dst_sub.clone());
+                    let skip_dirs = vec![new_base_canon.clone(), dst_sub_canon];
+                    copy_dir_no_overwrite(&src_sub, &dst_sub, &skip_dirs, 0, &mut warnings);
                 }
             }
-            let src_cats = self.base_dir.join("categories.json");
+            let src_cats = old_base_dir.join("categories.json");
             let dst_cats = new_base_dir.join("categories.json");
             if src_cats.is_file() && !dst_cats.exists() {
-                let _ = fs::copy(&src_cats, &dst_cats);
+                if let Err(e) = fs::copy(&src_cats, &dst_cats) {
+                    warnings.push(format!("Could not copy categories.json: {}", e));
+                }
             }
         }
 
-        let prev_active = self.active_bank_id.clone();
-        *self = BankManager::new(new_base_dir);
-        if self.bank_file_path(&prev_active).exists() {
-            self.active_bank_id = prev_active;
+        let mut next = BankManager::new(new_base_dir);
+        if !prev_active_bank_id.is_empty() && next.resolve_bank_path(prev_active_bank_id).is_some()
+        {
+            next.active_bank_id = prev_active_bank_id.to_string();
+        } else if let Some(first) = next.list_banks().into_iter().next() {
+            next.active_bank_id = first.id;
         }
-        Ok(())
+        Ok((next, warnings))
+    }
+
+    fn bank_stem_from_path(path: &Path) -> Option<String> {
+        let fname = path.file_name()?.to_str()?;
+        let stem = fname.strip_suffix(".x3bank.json")?;
+        if stem.is_empty() {
+            None
+        } else {
+            Some(stem.to_string())
+        }
     }
 
     fn bank_file_path(&self, bank_id: &str) -> PathBuf {
@@ -229,20 +304,78 @@ impl BankManager {
         self.banks_dir.join(format!("{}.x3bank.json", safe))
     }
 
+    pub fn resolve_bank_path(&self, bank_id: &str) -> Option<PathBuf> {
+        let direct = self.bank_file_path(bank_id);
+        if direct.is_file() {
+            return Some(direct);
+        }
+        let raw_direct = self.banks_dir.join(format!("{}.x3bank.json", bank_id));
+        if raw_direct.is_file() {
+            return Some(raw_direct);
+        }
+        let want_safe = sanitize_filename(bank_id);
+        if let Ok(entries) = fs::read_dir(&self.banks_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !path.is_file() {
+                    continue;
+                }
+                let Some(stem) = Self::bank_stem_from_path(&path) else {
+                    continue;
+                };
+                if stem == bank_id || sanitize_filename(&stem) == want_safe {
+                    return Some(path);
+                }
+                if let Ok(text) = fs::read_to_string(&path) {
+                    if let Ok(meta) = serde_json::from_str::<PresetBankMetaLite>(&text) {
+                        if meta.id == bank_id {
+                            return Some(path);
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn read_bank_meta_by_id(&self, bank_id: &str) -> Result<(PathBuf, PresetBankMetaLite), String> {
+        let path = self
+            .resolve_bank_path(bank_id)
+            .ok_or_else(|| format!("Bank '{}' not found in {}", bank_id, self.banks_dir.display()))?;
+        let text = fs::read_to_string(&path)
+            .map_err(|e| format!("Failed to read bank '{}': {}", bank_id, e))?;
+        let mut meta: PresetBankMetaLite =
+            serde_json::from_str(&text).map_err(|e| format!("Invalid bank JSON: {}", e))?;
+        if meta.id.trim().is_empty() {
+            meta.id = Self::bank_stem_from_path(&path).unwrap_or_else(|| sanitize_filename(bank_id));
+        }
+        if meta.name.trim().is_empty() {
+            meta.name = meta.id.clone();
+        }
+        Ok((path, meta))
+    }
+
     fn read_bank_by_id(&self, bank_id: &str) -> Result<PresetBank, String> {
-        let path = self.bank_file_path(bank_id);
+        let path = self
+            .resolve_bank_path(bank_id)
+            .ok_or_else(|| format!("Bank '{}' not found in {}", bank_id, self.banks_dir.display()))?;
         let text = fs::read_to_string(&path)
             .map_err(|e| format!("Failed to read bank '{}': {}", bank_id, e))?;
         let mut bank: PresetBank =
             serde_json::from_str(&text).map_err(|e| format!("Invalid bank JSON: {}", e))?;
-        if bank.id.is_empty() {
-            bank.id = sanitize_filename(bank_id);
+        if bank.id.trim().is_empty() {
+            bank.id = Self::bank_stem_from_path(&path).unwrap_or_else(|| sanitize_filename(bank_id));
+        }
+        if bank.name.trim().is_empty() {
+            bank.name = bank.id.clone();
         }
         Ok(bank)
     }
 
     fn write_bank(&self, bank: &PresetBank) -> Result<PathBuf, String> {
-        let path = self.bank_file_path(&bank.id);
+        let path = self
+            .resolve_bank_path(&bank.id)
+            .unwrap_or_else(|| self.bank_file_path(&bank.id));
         let json = serde_json::to_string_pretty(bank)
             .map_err(|e| format!("Failed to serialize bank: {}", e))?;
         fs::write(&path, json).map_err(|e| format!("Failed to write bank: {}", e))?;
@@ -288,12 +421,19 @@ impl BankManager {
 
         for path in files {
             if let Ok(text) = fs::read_to_string(&path) {
-                if let Ok(bank) = serde_json::from_str::<PresetBank>(&text) {
+                if let Ok(mut meta) = serde_json::from_str::<PresetBankMetaLite>(&text) {
+                    if meta.id.trim().is_empty() {
+                        meta.id = Self::bank_stem_from_path(&path)
+                            .unwrap_or_else(|| "User_Bank".to_string());
+                    }
+                    if meta.name.trim().is_empty() {
+                        meta.name = meta.id.clone();
+                    }
                     out.push(BankInfo {
-                        is_factory: bank.id == FACTORY_BANK_ID,
-                        id: bank.id,
-                        name: bank.name,
-                        preset_count: bank.presets.len(),
+                        is_factory: meta.id == FACTORY_BANK_ID,
+                        id: meta.id,
+                        name: meta.name,
+                        preset_count: meta.presets.len(),
                         file_path: path.to_string_lossy().to_string(),
                     });
                 }
@@ -316,8 +456,8 @@ impl BankManager {
     }
 
     pub fn select_bank(&mut self, bank_id: &str) -> Result<(), String> {
-        let bank = self.read_bank_by_id(bank_id)?;
-        self.active_bank_id = bank.id;
+        let (_path, meta) = self.read_bank_meta_by_id(bank_id)?;
+        self.active_bank_id = meta.id;
         Ok(())
     }
 
@@ -355,8 +495,7 @@ impl BankManager {
         if bank_id == FACTORY_BANK_ID {
             return Err("Factory Bank cannot be deleted".to_string());
         }
-        let path = self.bank_file_path(bank_id);
-        if path.exists() {
+        if let Some(path) = self.resolve_bank_path(bank_id) {
             fs::remove_file(&path).map_err(|e| format!("Failed to delete bank: {}", e))?;
         }
         if self.active_bank_id == bank_id {
@@ -608,7 +747,7 @@ impl BankManager {
             category: String,
         }
 
-        let bank = self.read_bank_by_id(bank_id)?;
+        let (_path, bank) = self.read_bank_meta_by_id(bank_id)?;
         let entries: Vec<CompactPresetEntry> = bank
             .presets
             .iter()
@@ -676,9 +815,9 @@ impl BankManager {
     }
 
     pub fn list_presets(&self) -> Vec<PresetSummary> {
-        if let Ok(bank) = self.read_bank_by_id(&self.active_bank_id) {
+        if let Ok((path, bank)) = self.read_bank_meta_by_id(&self.active_bank_id) {
             let is_fact_bank = bank.id == FACTORY_BANK_ID;
-            let bank_path = self.bank_file_path(&bank.id).to_string_lossy().to_string();
+            let bank_path = path.to_string_lossy().to_string();
             return bank
                 .presets
                 .iter()
@@ -933,36 +1072,60 @@ fn collect_zone_samples(prog: &mut ChannelProgram, target_json: &Path) -> Result
     Ok(())
 }
 
-fn copy_dir_no_overwrite(src: &Path, dst: &Path, skip_dir: &Path) -> Result<(), String> {
-    if !src.is_dir() {
-        return Ok(());
+fn copy_dir_no_overwrite(
+    src: &Path,
+    dst: &Path,
+    skip_dirs: &[PathBuf],
+    depth: usize,
+    warnings: &mut Vec<String>,
+) {
+    if depth > 24 || !src.is_dir() {
+        return;
     }
-    fs::create_dir_all(dst)
-        .map_err(|e| format!("Failed to create '{}': {}", dst.display(), e))?;
-    let entries = fs::read_dir(src)
-        .map_err(|e| format!("Failed to read '{}': {}", src.display(), e))?;
+    if let Ok(src_canon) = fs::canonicalize(src) {
+        if skip_dirs.iter().any(|s| s == &src_canon) {
+            return;
+        }
+    }
+    if let Err(e) = fs::create_dir_all(dst) {
+        warnings.push(format!("Failed to create '{}': {}", dst.display(), e));
+        return;
+    }
+    let entries = match fs::read_dir(src) {
+        Ok(e) => e,
+        Err(e) => {
+            warnings.push(format!("Failed to read '{}': {}", src.display(), e));
+            return;
+        }
+    };
     for entry in entries.flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        // Skip symlinks/junctions to prevent filesystem cycles
+        if ft.is_symlink() {
+            continue;
+        }
         let src_path = entry.path();
         if let Ok(canon) = fs::canonicalize(&src_path) {
-            if canon == skip_dir {
+            if skip_dirs.iter().any(|s| s == &canon) {
                 continue;
             }
         }
         let dst_path = dst.join(entry.file_name());
-        if src_path.is_dir() {
-            copy_dir_no_overwrite(&src_path, &dst_path, skip_dir)?;
-        } else if src_path.is_file() && !dst_path.exists() {
-            fs::copy(&src_path, &dst_path).map_err(|e| {
-                format!(
-                    "Failed to copy '{}' to '{}': {}",
+        if ft.is_dir() {
+            copy_dir_no_overwrite(&src_path, &dst_path, skip_dirs, depth + 1, warnings);
+        } else if ft.is_file() && !dst_path.exists() {
+            if let Err(e) = fs::copy(&src_path, &dst_path) {
+                warnings.push(format!(
+                    "Skipped '{}' -> '{}': {}",
                     src_path.display(),
                     dst_path.display(),
                     e
-                )
-            })?;
+                ));
+            }
         }
     }
-    Ok(())
 }
 
 fn sanitize_filename(name: &str) -> String {

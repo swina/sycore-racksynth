@@ -2713,63 +2713,102 @@ select:focus, input:focus { border-color: var(--amber); }
       <!-- ==================== VIEW 8: AUDIO SETTINGS ==================== -->
       <section id="view-audio" class="page-view">
         <div class="settings-grid-2">
-          <div class="panel-box">
-            <div class="panel-head">
-              <span class="panel-title">NATIVE RUST AUDIO DRIVER &amp; MULTI-OUT DEVICE</span>
-              <span id="audio-ch-badge" class="mono" style="font-size:11px;color:var(--phosphor);font-weight:700;">2 CH OUT</span>
+          <div style="display:flex;flex-direction:column;gap:12px;min-height:0;">
+            <div class="panel-box">
+              <div class="panel-head">
+                <span class="panel-title">NATIVE RUST AUDIO DRIVER &amp; MULTI-OUT DEVICE</span>
+                <span id="audio-ch-badge" class="mono" style="font-size:11px;color:var(--phosphor);font-weight:700;">2 CH OUT</span>
+              </div>
+              <div class="param-grid-2">
+                <div class="param-row">
+                  <div class="param-label"><span>AUDIO DRIVER (WASAPI / ASIO / JACK)</span></div>
+                  <select id="sel-driver"></select>
+                </div>
+                <div class="param-row">
+                  <div class="param-label"><span>OUTPUT DEVICE</span></div>
+                  <select id="sel-device"></select>
+                </div>
+                <div class="param-row">
+                  <div class="param-label"><span>SAMPLE RATE</span></div>
+                  <select id="sel-sr">
+                    <option value="44100">44,100 Hz</option>
+                    <option value="48000" selected>48,000 Hz</option>
+                    <option value="88200">88,200 Hz</option>
+                    <option value="96000">96,000 Hz</option>
+                  </select>
+                </div>
+                <div class="param-row">
+                  <div class="param-label"><span>BUFFER SIZE (FRAMES)</span></div>
+                  <select id="sel-buf">
+                    <option value="64">64 samples</option>
+                    <option value="128">128 samples</option>
+                    <option value="256" selected>256 samples</option>
+                    <option value="512">512 samples</option>
+                    <option value="1024">1024 samples</option>
+                  </select>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:8px;">
+                <span id="audio-status-lbl" class="mono" style="font-size:10px;color:var(--amber);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Status: Ready</span>
+                <button id="btn-apply-audio" class="hw-btn phosphor" style="flex-shrink:0;">APPLY AUDIO CONFIGURATION</button>
+              </div>
             </div>
-            <div class="param-grid-2">
-              <div class="param-row">
-                <div class="param-label"><span>AUDIO DRIVER (WASAPI / ASIO / JACK)</span></div>
-                <select id="sel-driver"></select>
+
+            <div class="panel-box" style="flex:1;">
+              <div class="panel-head">
+                <span class="panel-title">CPU &amp; MULTI-CORE DSP ENGINE</span>
+                <span id="audio-cores-badge" class="mono" style="font-size:11px;color:var(--cyan);font-weight:700;">AUTO · 4 / 8 CORES</span>
               </div>
-              <div class="param-row">
-                <div class="param-label"><span>OUTPUT DEVICE</span></div>
-                <select id="sel-device"></select>
+              <div class="param-grid-2">
+                <div class="param-row">
+                  <div class="param-label"><span>AUDIO DSP WORKER THREADS</span></div>
+                  <select id="sel-dsp-threads">
+                    <option value="0">Auto (Recommended)</option>
+                  </select>
+                </div>
+                <div class="param-row">
+                  <div class="param-label"><span>APP CPU CORE LIMIT (AFFINITY)</span></div>
+                  <select id="sel-app-cores">
+                    <option value="0">All Logical Cores</option>
+                  </select>
+                </div>
               </div>
-              <div class="param-row">
-                <div class="param-label"><span>SAMPLE RATE</span></div>
-                <select id="sel-sr">
-                  <option value="44100">44,100 Hz</option>
-                  <option value="48000" selected>48,000 Hz</option>
-                  <option value="88200">88,200 Hz</option>
-                  <option value="96000">96,000 Hz</option>
-                </select>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px;padding:6px 8px;background:#070a0e;border:1px solid #1e2630;border-radius:3px;">
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:10px;color:var(--text-main);user-select:none;">
+                  <input id="chk-idle-sleep" type="checkbox" checked style="accent-color:var(--phosphor);width:13px;height:13px;cursor:pointer;" />
+                  <span><b>IDLE CHANNEL &amp; FX AUTO-SLEEP</b> <span style="color:var(--text-dim);">— Bypass silent channels &amp; Aux FX after tails decay</span></span>
+                </label>
               </div>
-              <div class="param-row">
-                <div class="param-label"><span>BUFFER SIZE (FRAMES)</span></div>
-                <select id="sel-buf">
-                  <option value="64">64 samples</option>
-                  <option value="128">128 samples</option>
-                  <option value="256" selected>256 samples</option>
-                  <option value="512">512 samples</option>
-                  <option value="1024">1024 samples</option>
-                </select>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:8px;gap:8px;">
+                <span id="audio-cpu-status-lbl" class="mono" style="font-size:10px;color:var(--cyan);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Affinity: All Cores</span>
+                <button id="btn-apply-cpu" class="hw-btn phosphor" style="flex-shrink:0;">APPLY CPU &amp; THREADING</button>
               </div>
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">
-              <span id="audio-status-lbl" class="mono" style="font-size:10px;color:var(--amber);">Status: Ready</span>
-              <button id="btn-apply-audio" class="hw-btn phosphor">APPLY AUDIO CONFIGURATION</button>
             </div>
           </div>
 
-          <div class="panel-box">
-            <div class="panel-head"><span class="panel-title">REAL-TIME ENGINE DIAGNOSTICS &amp; BANK STORAGE</span></div>
-            <div class="param-grid-3">
-              <div class="panel-box" style="background:#06080b;min-width:0;">
-                <span class="silk-lbl">DSP CPU LOAD</span>
-                <div id="diag-cpu" class="mono diag-readout" style="color:var(--phosphor);">0.0%</div>
-              </div>
-              <div class="panel-box" style="background:#06080b;min-width:0;">
-                <span class="silk-lbl">ACTIVE VOICES</span>
-                <div id="diag-voices" class="mono diag-readout" style="color:var(--amber-bright);">0 / 128</div>
-              </div>
-              <div class="panel-box" style="background:#06080b;min-width:0;">
-                <span class="silk-lbl">PHYSICAL OUTPUTS</span>
-                <div id="diag-ch" class="mono diag-readout" style="color:var(--cyan);">2 CH</div>
+          <div class="panel-box" style="justify-content:space-between;">
+            <div>
+              <div class="panel-head"><span class="panel-title">REAL-TIME ENGINE DIAGNOSTICS &amp; BANK STORAGE</span></div>
+              <div class="param-grid-2" style="margin-top:8px;">
+                <div class="panel-box" style="background:#06080b;min-width:0;">
+                  <span class="silk-lbl">DSP CPU LOAD</span>
+                  <div id="diag-cpu" class="mono diag-readout" style="color:var(--phosphor);">0.0%</div>
+                </div>
+                <div class="panel-box" style="background:#06080b;min-width:0;">
+                  <span class="silk-lbl">ACTIVE VOICES</span>
+                  <div id="diag-voices" class="mono diag-readout" style="color:var(--amber-bright);">0 / 128</div>
+                </div>
+                <div class="panel-box" style="background:#06080b;min-width:0;">
+                  <span class="silk-lbl">AWAKE DSP CHANNELS</span>
+                  <div id="diag-awake" class="mono diag-readout" style="color:var(--phosphor);">0 / 16</div>
+                </div>
+                <div class="panel-box" style="background:#06080b;min-width:0;">
+                  <span class="silk-lbl">PHYSICAL OUTPUTS</span>
+                  <div id="diag-ch" class="mono diag-readout" style="color:var(--cyan);">2 CH</div>
+                </div>
               </div>
             </div>
-            <div style="display:flex;gap:8px;margin-top:8px;">
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
               <button id="btn-audio-loadmulti" class="hw-btn">LOAD MULTI-SETUP (.JSON)</button>
               <button id="btn-audio-savemulti" class="hw-btn phosphor">SAVE MULTI-SETUP (.JSON)</button>
               <button id="btn-audio-savepreset" class="hw-btn">SAVE CURRENT CH PRESET</button>
@@ -3232,6 +3271,7 @@ select:focus, input:focus { border-color: var(--amber); }
 
   // ==================== APP STATE ====================
   let rackState = null;
+  const PREVIEW_CORES = Math.max(1, Number(navigator.hardwareConcurrency) || 8);
   let hwInfo = {
     drivers: ['WASAPI', 'ASIO (Optional)', 'WebAudio Preview'],
     active_driver: IS_TAURI ? 'WASAPI' : 'WebAudio Preview',
@@ -3241,6 +3281,12 @@ select:focus, input:focus { border-color: var(--amber); }
     sample_rate: 48000,
     buffer_size: 256,
     status: 'Preview Active',
+    logical_cores: PREVIEW_CORES,
+    dsp_threads_setting: 0,
+    effective_dsp_threads: PREVIEW_CORES <= 2 ? 1 : Math.min(6, Math.max(2, Math.floor(PREVIEW_CORES / 2))),
+    app_max_cores: 0,
+    idle_sleep: true,
+    affinity_status: `All ${PREVIEW_CORES} Cores (Preview)`,
   };
   let selectedCh = 0;
   let selectedZoneIdx = 0;
@@ -5293,7 +5339,7 @@ select:focus, input:focus { border-color: var(--amber); }
     bankSel.innerHTML = banks.map((b) =>
       `<option value="${escapeHtml(b.id)}">${escapeHtml(b.name)} (${b.preset_count})${b.is_factory ? ' [FACTORY]' : ''}</option>`
     ).join('');
-    if (activeId) bankSel.value = activeId;
+    if (activeBank && activeBank.id) bankSel.value = activeBank.id;
 
     const delBtn = document.getElementById('btn-bank-delete');
     delBtn.disabled = !activeBank || Boolean(activeBank.is_factory);
@@ -5698,6 +5744,46 @@ select:focus, input:focus { border-color: var(--amber); }
     document.getElementById('rail-hw-ch').textContent = `${hwInfo.active_channels}CH`;
     document.getElementById('diag-ch').textContent = `${hwInfo.active_channels} CH`;
     document.getElementById('audio-status-lbl').textContent = `Status: ${hwInfo.status}`;
+
+    // Populate CPU & Multi-Core DSP Engine selectors
+    const totalCores = Math.max(1, Number(hwInfo.logical_cores) || 1);
+    const maxDsp = Math.min(16, totalCores);
+    const dspSel = document.getElementById('sel-dsp-threads');
+    if (dspSel) {
+      const autoEff = totalCores <= 2 ? 1 : Math.min(6, Math.max(2, Math.floor(totalCores / 2)));
+      let opts = `<option value="0">Auto (${autoEff} Thread${autoEff === 1 ? '' : 's'})</option>`;
+      for (let i = 1; i <= maxDsp; i++) {
+        const suffix = i === 1 ? ' (Single Core)' : '';
+        opts += `<option value="${i}">${i} Thread${i === 1 ? '' : 's'}${suffix}</option>`;
+      }
+      dspSel.innerHTML = opts;
+      dspSel.value = String(hwInfo.dsp_threads_setting ?? 0);
+    }
+
+    const appSel = document.getElementById('sel-app-cores');
+    if (appSel) {
+      let opts = `<option value="0">All ${totalCores} Logical Cores</option>`;
+      for (let i = 1; i <= totalCores; i++) {
+        opts += `<option value="${i}">Max ${i} Core${i === 1 ? '' : 's'}</option>`;
+      }
+      appSel.innerHTML = opts;
+      appSel.value = String(hwInfo.app_max_cores ?? 0);
+    }
+
+    const chkSleep = document.getElementById('chk-idle-sleep');
+    if (chkSleep) chkSleep.checked = hwInfo.idle_sleep !== false;
+
+    const effThreads = Math.max(1, Number(hwInfo.effective_dsp_threads) || 1);
+    const modeTag = (hwInfo.dsp_threads_setting ?? 0) === 0 ? 'AUTO' : 'FIXED';
+    const badgeEl = document.getElementById('audio-cores-badge');
+    if (badgeEl) {
+      badgeEl.textContent = `${modeTag} · ${effThreads} / ${totalCores} THREADS`;
+    }
+    const cpuStatusEl = document.getElementById('audio-cpu-status-lbl');
+    if (cpuStatusEl) {
+      const sleepTxt = hwInfo.idle_sleep !== false ? 'Idle Sleep ON' : 'Idle Sleep OFF';
+      cpuStatusEl.textContent = `${hwInfo.affinity_status || 'All Cores'} · ${sleepTxt}`;
+    }
   }
 
   async function refreshMidiList() {
@@ -5795,6 +5881,11 @@ select:focus, input:focus { border-color: var(--amber); }
     document.getElementById('rail-voices').textContent = voxStr;
     document.getElementById('diag-cpu').textContent = cpuStr;
     document.getElementById('diag-voices').textContent = `${f.active_voices} / ${f.max_voices}`;
+    const awakeEl = document.getElementById('diag-awake');
+    if (awakeEl && typeof f.awake_channels === 'number') {
+      awakeEl.textContent = `${f.awake_channels} / 16`;
+      awakeEl.style.color = f.awake_channels === 0 ? 'var(--text-dim)' : 'var(--phosphor)';
+    }
     document.getElementById('rail-hw-ch').textContent = `${f.active_channels}CH`;
 
     if (f.active_channels !== hwInfo.active_channels) {
@@ -6313,18 +6404,76 @@ select:focus, input:focus { border-color: var(--amber); }
       }
     });
 
+    const applyCpuConfig = async () => {
+      const dspThreads = parseInt(document.getElementById('sel-dsp-threads').value, 10) || 0;
+      const appMaxCores = parseInt(document.getElementById('sel-app-cores').value, 10) || 0;
+      const idleSleep = Boolean(document.getElementById('chk-idle-sleep').checked);
+      if (IS_TAURI) {
+        try {
+          hwInfo = await invoke('audio_set_cpu_config', { dspThreads, appMaxCores, idleSleep });
+          syncHardwareSelectors();
+          showToast(`DSP: ${hwInfo.effective_dsp_threads} thread${hwInfo.effective_dsp_threads === 1 ? '' : 's'} · ${hwInfo.affinity_status}`);
+        } catch (err) { showToast(String(err), true); }
+      } else {
+        const total = Math.max(1, Number(hwInfo.logical_cores) || 8);
+        const cap = appMaxCores === 0 ? total : Math.min(appMaxCores, total);
+        const eff = dspThreads === 0 ? (cap <= 2 ? 1 : Math.min(6, Math.max(2, Math.floor(cap / 2)))) : Math.min(dspThreads, cap);
+        hwInfo.dsp_threads_setting = dspThreads;
+        hwInfo.app_max_cores = appMaxCores;
+        hwInfo.effective_dsp_threads = eff;
+        hwInfo.idle_sleep = idleSleep;
+        hwInfo.affinity_status = appMaxCores === 0 ? `All ${total} Cores (Preview)` : `Pinned ${cap} Core(s) (Preview)`;
+        syncHardwareSelectors();
+        showToast(`Preview DSP: ${eff} thread${eff === 1 ? '' : 's'} · ${hwInfo.affinity_status}`);
+      }
+    };
+    document.getElementById('btn-apply-cpu').addEventListener('click', applyCpuConfig);
+    document.getElementById('chk-idle-sleep').addEventListener('change', applyCpuConfig);
+
+    let bankStorageBusy = false;
+    let bankSelectBusy = false;
+    const setBankStorageBusy = (busy, mode = 'change') => {
+      bankStorageBusy = busy;
+      const btnDir = document.getElementById('btn-bank-data-dir');
+      const btnReset = document.getElementById('btn-bank-data-reset');
+      const selBank = document.getElementById('sel-active-bank');
+      const chkCopy = document.getElementById('chk-bank-copy-data');
+      if (btnDir) {
+        btnDir.disabled = busy;
+        btnDir.textContent = busy && mode === 'change' ? 'SWITCHING...' : 'CHANGE FOLDER';
+      }
+      if (btnReset) {
+        btnReset.disabled = busy;
+        btnReset.textContent = busy && mode === 'reset' ? 'RESTORING...' : 'DEFAULT';
+      }
+      if (selBank) selBank.disabled = busy || bankSelectBusy;
+      if (chkCopy) chkCopy.disabled = busy;
+    };
+
     // Modals: Bank & Preset Manager
     document.getElementById('btn-close-loader').addEventListener('click', () => document.getElementById('modal-loader').classList.remove('open'));
     document.getElementById('sel-active-bank').addEventListener('change', async (e) => {
+      if (bankStorageBusy || bankSelectBusy) return;
       const bankId = e.target.value;
+      if (!bankId) return;
       resetBankFilterAndSelection();
       if (IS_TAURI) {
+        bankSelectBusy = true;
+        const selBank = document.getElementById('sel-active-bank');
+        if (selBank) selBank.disabled = true;
         try {
           rackState = await invoke('bank_select', { bankId });
           renderBankManagerModal();
           syncMainPanel();
-          showToast(`Active bank switched`);
-        } catch (err) { showToast(String(err), true); }
+          const chosen = (rackState.banks || []).find((b) => b.id === rackState.active_bank_id);
+          showToast(`Active bank: ${chosen ? chosen.name : bankId}`);
+        } catch (err) {
+          showToast(String(err), true);
+          renderBankManagerModal();
+        } finally {
+          bankSelectBusy = false;
+          if (selBank) selBank.disabled = bankStorageBusy;
+        }
       } else {
         syncPreviewBanksToRackState(bankId);
         renderBankManagerModal();
@@ -6538,31 +6687,50 @@ select:focus, input:focus { border-color: var(--amber); }
         showToast('Custom data folder selection runs in the Tauri desktop build');
         return;
       }
+      if (bankStorageBusy) return;
       const copyExisting = document.getElementById('chk-bank-copy-data').checked;
+      setBankStorageBusy(true, 'change');
       try {
         const updated = await invoke('bank_set_data_dir_dialog', { copyExisting });
         if (updated) {
           rackState = updated;
-          bankSelectedIndices.clear();
-          bankLastClickedIdx = null;
+          resetBankFilterAndSelection();
           renderBankManagerModal();
           syncMainPanel();
           showToast(`Data folder set to ${rackState.data_dir}`);
         }
-      } catch (err) { showToast(String(err), true); }
+      } catch (err) {
+        showToast(String(err), true);
+        try {
+          rackState = await invoke('get_full_state');
+          renderBankManagerModal();
+          syncMainPanel();
+        } catch (_) {}
+      } finally {
+        setBankStorageBusy(false, 'change');
+      }
     });
 
     document.getElementById('btn-bank-data-reset').addEventListener('click', async () => {
-      if (!IS_TAURI) return;
+      if (!IS_TAURI || bankStorageBusy) return;
       const copyExisting = document.getElementById('chk-bank-copy-data').checked;
+      setBankStorageBusy(true, 'reset');
       try {
         rackState = await invoke('bank_reset_data_dir', { copyExisting });
-        bankSelectedIndices.clear();
-        bankLastClickedIdx = null;
+        resetBankFilterAndSelection();
         renderBankManagerModal();
         syncMainPanel();
         showToast(`Data folder restored to default: ${rackState.data_dir}`);
-      } catch (err) { showToast(String(err), true); }
+      } catch (err) {
+        showToast(String(err), true);
+        try {
+          rackState = await invoke('get_full_state');
+          renderBankManagerModal();
+          syncMainPanel();
+        } catch (_) {}
+      } finally {
+        setBankStorageBusy(false, 'reset');
+      }
     });
 
     const triggerBankImport = async (mergeIntoBankId) => {
