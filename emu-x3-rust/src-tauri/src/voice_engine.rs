@@ -319,6 +319,89 @@ impl Default for ChannelMix {
     }
 }
 
+// ==================== PER-PRESET INSERT FX & MASTER SENDS ====================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InsertFxType {
+    Off,
+    Chorus,
+    Phaser,
+    Flanger,
+    Delay,
+    Drive,
+    EqTilt,
+    Tremolo,
+    Bitcrush,
+}
+
+impl Default for InsertFxType {
+    fn default() -> Self {
+        Self::Off
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct InsertFxSlot {
+    pub fx_type: InsertFxType,
+    pub enabled: bool,
+    /// Wet/Dry mix in `0.0..=1.0`
+    pub mix: f32,
+    /// Primary parameter in `0.0..=1.0` (Rate / Time / Drive / Low / Bits)
+    pub param1: f32,
+    /// Secondary parameter in `0.0..=1.0` (Depth / Feedback / Tone / High / Downsample)
+    pub param2: f32,
+    /// Tertiary parameter in `0.0..=1.0` (Tone / Feedback / Trim / Mid / Spread)
+    pub param3: f32,
+}
+
+impl Default for InsertFxSlot {
+    fn default() -> Self {
+        Self {
+            fx_type: InsertFxType::Off,
+            enabled: false,
+            mix: 0.35,
+            param1: 0.45,
+            param2: 0.45,
+            param3: 0.50,
+        }
+    }
+}
+
+fn default_master_fx1_send() -> f32 {
+    0.12
+}
+
+fn default_master_fx2_send() -> f32 {
+    0.18
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct PresetFxConfig {
+    /// Master FX 1 (Aux A — Stereo Chorus / Delay) Send saved with preset
+    #[serde(default = "default_master_fx1_send")]
+    pub master_fx1_send: f32,
+    /// Master FX 2 (Aux B — Algorithmic Stereo Reverb) Send saved with preset
+    #[serde(default = "default_master_fx2_send")]
+    pub master_fx2_send: f32,
+    /// Per-preset Insert FX Slot 1 (processed before Slot 2)
+    #[serde(default)]
+    pub slot1: InsertFxSlot,
+    /// Per-preset Insert FX Slot 2 (processed in series after Slot 1)
+    #[serde(default)]
+    pub slot2: InsertFxSlot,
+}
+
+impl Default for PresetFxConfig {
+    fn default() -> Self {
+        Self {
+            master_fx1_send: default_master_fx1_send(),
+            master_fx2_send: default_master_fx2_send(),
+            slot1: InsertFxSlot::default(),
+            slot2: InsertFxSlot::default(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChannelProgram {
     pub name: String,
@@ -331,6 +414,8 @@ pub struct ChannelProgram {
     pub lfo1: LfoParams,
     pub lfo2: LfoParams,
     pub mod_matrix: [ModMatrixSlot; MOD_SLOTS],
+    #[serde(default)]
+    pub fx: PresetFxConfig,
     pub zones: Vec<KeyZone>,
 }
 
@@ -350,6 +435,7 @@ impl Default for ChannelProgram {
                 ..LfoParams::default()
             },
             mod_matrix: [ModMatrixSlot::default(); MOD_SLOTS],
+            fx: PresetFxConfig::default(),
             zones: Vec::new(),
         }
     }

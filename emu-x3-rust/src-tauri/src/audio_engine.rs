@@ -1,7 +1,9 @@
-use crate::modulation_matrix::{EnvParams, LfoParams, ModMatrixSlot, NUM_MACROS};
+use crate::modulation_matrix::{
+    evaluate_mod_matrix, EnvParams, LfoParams, LfoState, ModInputs, ModMatrixSlot, NUM_MACROS,
+};
 use crate::voice_engine::{
-    ChannelMix, ChannelProgram, ChannelRuntime, SampleBuffer, SynthConfig, VoicePool, MAX_VOICES,
-    NUM_CHANNELS, NUM_STEREO_BUSES,
+    ChannelMix, ChannelProgram, ChannelRuntime, InsertFxSlot, InsertFxType, PresetFxConfig,
+    SampleBuffer, SynthConfig, VoicePool, MAX_VOICES, NUM_CHANNELS, NUM_STEREO_BUSES,
 };
 use crate::zplane_filter::ZPlaneParams;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -185,6 +187,7 @@ pub enum AudioCommand {
     SetChannelEnv { channel: usize, env_idx: u8, env: EnvParams },
     SetChannelLfo { channel: usize, lfo_idx: u8, lfo: LfoParams },
     SetChannelModSlot { channel: usize, slot_idx: usize, slot: ModMatrixSlot },
+    SetChannelFx { channel: usize, fx: PresetFxConfig },
     SetBusConfig(BusMatrixConfig),
 }
 
@@ -358,6 +361,228 @@ impl AuxReverb {
     }
 }
 
+// ==================== PER-PRESET INSERT FX PROCESSOR (ZERO RT ALLOC) ====================
+
+struct InsertFxProcessor {
+    buf_l: Vec<f32>,
+    buf_r: Vec<f32>,
+    write_pos: usize,
+    lfo_phase: f32,
+    ap_l: [f32; 4],
+    ap_r: [f32; 4],
+    fb_l: f32,
+    fb_r: f32,
+    lp_l: f32,
+    lp_r: f32,
+    hp_l: f32,
+    hp_r: f32,
+    hold_l: f32,
+    hold_r: f32,
+    hold_count: f32,
+}
+
+impl InsertFxProcessor {
+    fn new(sample_rate: f32) -> Self {
+        let max_samples = ((sample_rate * 0.85) as usize).max(4096);
+        Self {
+            buf_l: vec![0.0; max_samples],
+            buf_r: vec![0.0; max_samples],
+            write_pos: 0,
+            lfo_phase: 0.0,
+            ap_l: [0.0; 4],
+            ap_r: [0.0; 4],
+            fb_l: 0.0,
+            fb_r: 0.0,
+            lp_l: 0.0,
+            lp_r: 0.0,
+            hp_l: 0.0,
+            hp_r: 0.0,
+            hold_l: 0.0,
+            hold_r: 0.0,
+            hold_count: 0.0,
+        }
+    }
+
+    #[inline]
+    fn read_delay(&self, buf: &[f32], delay: f32) -> f32 {
+        let len = buf.len();
+        let d = delay.clamp(1.0, (len - 2) as f32);
+        let d_int = d as usize;
+        let frac = d - (d_int as f32);
+        let i0 = (self.write_pos + len - d_int) % len;
+        let i1 = (i0 + len - 1) % len;
+        buf[i0] * (1.0 - frac) + buf[i1] * frac
+    }
+
+    #[inline]
+    fn process(
+        &mut self,
+        in_l: f32,
+        in_r: f32,
+        slot: &InsertFxSlot,
+        mod_mix: f32,
+        mod_p1: f32,
+        sr: f32,
+    ) -> (f32, f32) {
+        if !slot.enabled || slot.fx_type == InsertFxType::Off {
+            return (in_l, in_r);
+        }
+
+        let mix = (slot.mix + mod_mix).clamp(0.0, 1.0);
+        let p1 = (slot.param1 + mod_p1).clamp(0.0, 1.0);
+        let p2 = slot.param2.clamp(0.0, 1.0);
+        let p3 = slot.param3.clamp(0.0, 1.0);
+
+        let (wet_l, wet_r) = match slot.fx_type {
+            InsertFxType::Off => (in_l, in_r),
+            InsertFxType::Chorus => {
+                // p1 = Rate (0.1..5Hz), p2 = Depth, p3 = Tone
+                let rate = 0.12 + p1 * p1 * 5.0;
+                self.lfo_phase = (self.lfo_phase + rate / sr).fract();
+                let lfo_l = (self.lfo_phase * std::f32::consts::TAU).sin();
+                let lfo_r = ((self.lfo_phase + 0.25) * std::f32::consts::TAU).sin();
+                let base_d = sr * 0.014;
+                let depth = sr * (0.001 + p2 * 0.0085);
+                let dl = self.read_delay(&self.buf_l, base_d + lfo_l * depth);
+                let dr = self.read_delay(&self.buf_r, base_d + lfo_r * depth);
+                self.buf_l[self.write_pos] = (in_l + dl * 0.18).clamp(-2.0, 2.0);
+                self.buf_r[self.write_pos] = (in_r + dr * 0.18).clamp(-2.0, 2.0);
+                self.write_pos = (self.write_pos + 1) % self.buf_l.len();
+                let tone = 0.12 + p3 * 0.85;
+                self.lp_l += tone * (dl - self.lp_l);
+                self.lp_r += tone * (dr - self.lp_r);
+                (self.lp_l, self.lp_r)
+            }
+            InsertFxType::Flanger => {
+                // p1 = Rate, p2 = Depth, p3 = Feedback
+                let rate = 0.08 + p1 * p1 * 4.2;
+                self.lfo_phase = (self.lfo_phase + rate / sr).fract();
+                let lfo_l = 0.5 + 0.5 * (self.lfo_phase * std::f32::consts::TAU).sin();
+                let lfo_r = 0.5 + 0.5 * ((self.lfo_phase + 0.18) * std::f32::consts::TAU).sin();
+                let min_d = sr * 0.0005;
+                let span = sr * (0.0015 + p2 * 0.0065);
+                let dl = self.read_delay(&self.buf_l, min_d + lfo_l * span);
+                let dr = self.read_delay(&self.buf_r, min_d + lfo_r * span);
+                let fb = -0.05 + p3 * 0.82;
+                self.buf_l[self.write_pos] = (in_l + dl * fb).clamp(-2.0, 2.0);
+                self.buf_r[self.write_pos] = (in_r + dr * fb).clamp(-2.0, 2.0);
+                self.write_pos = (self.write_pos + 1) % self.buf_l.len();
+                (0.5 * (in_l + dl), 0.5 * (in_r + dr))
+            }
+            InsertFxType::Phaser => {
+                // 4-stage stereo all-pass phaser: p1 = Rate, p2 = Depth, p3 = Feedback
+                let rate = 0.08 + p1 * p1 * 5.0;
+                self.lfo_phase = (self.lfo_phase + rate / sr).fract();
+                let s_l = 0.5 + 0.5 * (self.lfo_phase * std::f32::consts::TAU).sin();
+                let s_r = 0.5 + 0.5 * ((self.lfo_phase + 0.25) * std::f32::consts::TAU).sin();
+                let f_l = 240.0 * 2.0f32.powf(s_l * (1.2 + p2 * 3.8));
+                let f_r = 240.0 * 2.0f32.powf(s_r * (1.2 + p2 * 3.8));
+                let a_l = ((std::f32::consts::PI * f_l / sr).tan() - 1.0)
+                    / ((std::f32::consts::PI * f_l / sr).tan() + 1.0);
+                let a_r = ((std::f32::consts::PI * f_r / sr).tan() - 1.0)
+                    / ((std::f32::consts::PI * f_r / sr).tan() + 1.0);
+                let fb = p3 * 0.72;
+                let mut xl = (in_l + self.fb_l * fb).clamp(-2.0, 2.0);
+                let mut xr = (in_r + self.fb_r * fb).clamp(-2.0, 2.0);
+                for st in 0..4 {
+                    let yl = -a_l * xl + self.ap_l[st];
+                    self.ap_l[st] = xl + a_l * yl;
+                    xl = yl;
+                    let yr = -a_r * xr + self.ap_r[st];
+                    self.ap_r[st] = xr + a_r * yr;
+                    xr = yr;
+                }
+                self.fb_l = xl;
+                self.fb_r = xr;
+                (0.5 * (in_l + xl), 0.5 * (in_r + xr))
+            }
+            InsertFxType::Delay => {
+                // Stereo ping-pong tape delay: p1 = Time (40..780ms), p2 = Feedback, p3 = Tone
+                let time_ms = 40.0 + p1 * 740.0;
+                let d_l = (time_ms * 0.001 * sr).clamp(8.0, (self.buf_l.len() - 4) as f32);
+                let d_r = (time_ms * 0.00075 * sr).clamp(8.0, (self.buf_r.len() - 4) as f32);
+                let rd_l = self.read_delay(&self.buf_l, d_l);
+                let rd_r = self.read_delay(&self.buf_r, d_r);
+                let tone = 0.14 + p3 * 0.84;
+                self.lp_l += tone * (rd_l - self.lp_l);
+                self.lp_r += tone * (rd_r - self.lp_r);
+                let fb = p2 * 0.84;
+                self.buf_l[self.write_pos] = (in_l + self.lp_r * fb).clamp(-2.0, 2.0);
+                self.buf_r[self.write_pos] = (in_r + self.lp_l * fb).clamp(-2.0, 2.0);
+                self.write_pos = (self.write_pos + 1) % self.buf_l.len();
+                (self.lp_l, self.lp_r)
+            }
+            InsertFxType::Drive => {
+                // Warm analog tube/tape overdrive: p1 = Drive, p2 = Tone, p3 = Output Trim
+                let gain = 1.0 + p1 * p1 * 14.0;
+                let sat_l = (in_l * gain + 0.06 * p1).tanh() - (0.06 * p1).tanh();
+                let sat_r = (in_r * gain + 0.06 * p1).tanh() - (0.06 * p1).tanh();
+                let tone = 0.12 + p2 * 0.86;
+                self.lp_l += tone * (sat_l - self.lp_l);
+                self.lp_r += tone * (sat_r - self.lp_r);
+                let trim = 0.45 + p3 * 0.85;
+                (self.lp_l * trim, self.lp_r * trim)
+            }
+            InsertFxType::EqTilt => {
+                // 3-band shelf/tilt EQ: p1 = Low (-9..+9dB), p2 = High (-9..+9dB), p3 = Mid Punch
+                let alpha_lo = (TAU_F32 * 240.0 / sr).clamp(0.005, 0.45);
+                let alpha_hi = (TAU_F32 * 2600.0 / sr).clamp(0.02, 0.75);
+                self.lp_l += alpha_lo * (in_l - self.lp_l);
+                self.lp_r += alpha_lo * (in_r - self.lp_r);
+                self.hp_l += alpha_hi * (in_l - self.hp_l);
+                self.hp_r += alpha_hi * (in_r - self.hp_r);
+                let lo_l = self.lp_l;
+                let lo_r = self.lp_r;
+                let hi_l = in_l - self.hp_l;
+                let hi_r = in_r - self.hp_r;
+                let mid_l = in_l - lo_l - hi_l;
+                let mid_r = in_r - lo_r - hi_r;
+                let g_lo = 2.0f32.powf((p1 - 0.5) * 2.4);
+                let g_hi = 2.0f32.powf((p2 - 0.5) * 2.4);
+                let g_mid = 2.0f32.powf((p3 - 0.5) * 2.0);
+                (
+                    (lo_l * g_lo + mid_l * g_mid + hi_l * g_hi).clamp(-2.0, 2.0),
+                    (lo_r * g_lo + mid_r * g_mid + hi_r * g_hi).clamp(-2.0, 2.0),
+                )
+            }
+            InsertFxType::Tremolo => {
+                // Stereo tremolo / auto-pan: p1 = Rate, p2 = Depth, p3 = Stereo Spread
+                let rate = 0.25 + p1 * p1 * 14.0;
+                self.lfo_phase = (self.lfo_phase + rate / sr).fract();
+                let l_mod = 0.5 + 0.5 * (self.lfo_phase * std::f32::consts::TAU).sin();
+                let r_mod =
+                    0.5 + 0.5 * ((self.lfo_phase + 0.5 * p3) * std::f32::consts::TAU).sin();
+                let gl = 1.0 - p2 * (1.0 - l_mod);
+                let gr = 1.0 - p2 * (1.0 - r_mod);
+                (in_l * gl, in_r * gr)
+            }
+            InsertFxType::Bitcrush => {
+                // Vintage E-MU 12-bit / sample-rate reducer: p1 = Bit Depth, p2 = Downsample, p3 = Tone
+                let step = 1.0 + p2 * p2 * 26.0;
+                self.hold_count += 1.0;
+                if self.hold_count >= step {
+                    self.hold_count -= step;
+                    let bits = 2.5 + (1.0 - p1) * 13.5; // p1=0 -> 16-bit clean, p1=1 -> crunchy 2.5-bit
+                    let levels = 2.0f32.powf(bits);
+                    self.hold_l = (in_l * levels).round() / levels;
+                    self.hold_r = (in_r * levels).round() / levels;
+                }
+                let tone = 0.15 + p3 * 0.85;
+                self.lp_l += tone * (self.hold_l - self.lp_l);
+                self.lp_r += tone * (self.hold_r - self.lp_r);
+                (self.lp_l, self.lp_r)
+            }
+        };
+
+        (
+            in_l * (1.0 - mix) + wet_l * mix,
+            in_r * (1.0 - mix) + wet_r * mix,
+        )
+    }
+}
+
+const TAU_F32: f32 = std::f32::consts::TAU;
+
 // ==================== RT ENGINE KERNEL (ZERO ALLOC / ZERO LOCKS) ====================
 
 struct RtDspState {
@@ -367,6 +592,10 @@ struct RtDspState {
     bpm: f32,
     sample_rate: f32,
     voice_pool: VoicePool,
+    insert_fx1: Vec<InsertFxProcessor>,
+    insert_fx2: Vec<InsertFxProcessor>,
+    ch_lfo1: [LfoState; NUM_CHANNELS],
+    ch_lfo2: [LfoState; NUM_CHANNELS],
     aux_a: AuxDelayChorus,
     aux_b: AuxReverb,
     cmd_rx: Receiver<AudioCommand>,
@@ -465,6 +694,10 @@ impl RtDspState {
                 }
                 AudioCommand::SetChannelProgram { channel, program } => {
                     if channel < NUM_CHANNELS {
+                        self.channels[channel].mix.aux_a_send =
+                            program.fx.master_fx1_send.clamp(0.0, 1.0);
+                        self.channels[channel].mix.aux_b_send =
+                            program.fx.master_fx2_send.clamp(0.0, 1.0);
                         let old = std::mem::replace(&mut self.channels[channel].program, *program);
                         // Drop old program (and its Vec<KeyZone>) on the non-RT GC thread!
                         let _ = self.prog_gc_tx.try_send(Box::new(old));
@@ -473,6 +706,10 @@ impl RtDspState {
                 AudioCommand::SetChannelMix { channel, mix } => {
                     if channel < NUM_CHANNELS {
                         self.channels[channel].mix = mix;
+                        self.channels[channel].program.fx.master_fx1_send =
+                            mix.aux_a_send.clamp(0.0, 1.0);
+                        self.channels[channel].program.fx.master_fx2_send =
+                            mix.aux_b_send.clamp(0.0, 1.0);
                     }
                 }
                 AudioCommand::SetChannelFilter { channel, filter } => {
@@ -520,6 +757,13 @@ impl RtDspState {
                         self.channels[channel].program.mod_matrix[slot_idx] = slot;
                     }
                 }
+                AudioCommand::SetChannelFx { channel, fx } => {
+                    if channel < NUM_CHANNELS {
+                        self.channels[channel].program.fx = fx;
+                        self.channels[channel].mix.aux_a_send = fx.master_fx1_send.clamp(0.0, 1.0);
+                        self.channels[channel].mix.aux_b_send = fx.master_fx2_send.clamp(0.0, 1.0);
+                    }
+                }
                 AudioCommand::SetBusConfig(cfg) => {
                     self.bus_cfg = cfg;
                 }
@@ -557,22 +801,79 @@ impl RtDspState {
             let mut aux_a_in = (0.0f32, 0.0f32);
             let mut aux_b_in = (0.0f32, 0.0f32);
 
+            let dt = 1.0 / self.sample_rate;
             for c in 0..NUM_CHANNELS {
-                let mix = &self.channels[c].mix;
+                let mix = self.channels[c].mix;
                 if mix.mute || (any_solo && !mix.solo) {
                     continue;
                 }
+                let fx_cfg = self.channels[c].program.fx;
+                let fx1_on = fx_cfg.slot1.enabled && fx_cfg.slot1.fx_type != InsertFxType::Off;
+                let fx2_on = fx_cfg.slot2.enabled && fx_cfg.slot2.fx_type != InsertFxType::Off;
+
                 let (raw_l, raw_r) = ch_accum[c];
-                if raw_l == 0.0 && raw_r == 0.0 {
+                if raw_l == 0.0 && raw_r == 0.0 && !fx1_on && !fx2_on {
                     continue;
+                }
+
+                // Channel-level Modulation Matrix evaluation (MIDI A–P, ModWheel, Aftertouch, LFO1/2, Cord-to-Cord)
+                let lfo1_val = self.ch_lfo1[c].advance(
+                    &self.channels[c].program.lfo1,
+                    0.0,
+                    self.bpm,
+                    dt,
+                );
+                let lfo2_val = self.ch_lfo2[c].advance(
+                    &self.channels[c].program.lfo2,
+                    0.0,
+                    self.bpm,
+                    dt,
+                );
+                let ch_mod = evaluate_mod_matrix(
+                    &self.channels[c].program.mod_matrix,
+                    &ModInputs {
+                        velocity: 0.0,
+                        key_track: 0.0,
+                        mod_wheel: self.channels[c].mod_wheel,
+                        aftertouch: self.channels[c].aftertouch,
+                        env1: 0.0,
+                        env2: 0.0,
+                        env3: 0.0,
+                        lfo1: lfo1_val,
+                        lfo2: lfo2_val,
+                        macros: &self.macros,
+                    },
+                );
+
+                // Per-Preset Dual Insert FX Chain (Series: FX 1 -> FX 2)
+                let (mut fx_l, mut fx_r) = (raw_l, raw_r);
+                if fx1_on {
+                    (fx_l, fx_r) = self.insert_fx1[c].process(
+                        fx_l,
+                        fx_r,
+                        &fx_cfg.slot1,
+                        ch_mod.insert_fx1_mix,
+                        ch_mod.insert_fx1_param,
+                        self.sample_rate,
+                    );
+                }
+                if fx2_on {
+                    (fx_l, fx_r) = self.insert_fx2[c].process(
+                        fx_l,
+                        fx_r,
+                        &fx_cfg.slot2,
+                        ch_mod.insert_fx2_mix,
+                        ch_mod.insert_fx2_param,
+                        self.sample_rate,
+                    );
                 }
 
                 // Equal-power channel pan + level
                 let angle = (mix.pan.clamp(-1.0, 1.0) + 1.0) * 0.25 * std::f32::consts::PI;
                 let pl = angle.cos() * 1.4142 * mix.level;
                 let pr = angle.sin() * 1.4142 * mix.level;
-                let l = raw_l * pl;
-                let r = raw_r * pr;
+                let l = fx_l * pl;
+                let r = fx_r * pr;
 
                 let pk = l.abs().max(r.abs());
                 if pk > ch_peaks[c] {
@@ -594,14 +895,16 @@ impl RtDspState {
                     }
                 }
 
-                // Aux Sends (post-fader)
-                if mix.aux_a_send > 0.001 {
-                    aux_a_in.0 += l * mix.aux_a_send;
-                    aux_a_in.1 += r * mix.aux_a_send;
+                // Master FX 1 & 2 Sends (post-fader, modulated by MIDI A–P / Mod Matrix)
+                let eff_aux_a = (mix.aux_a_send + ch_mod.aux_a_send).clamp(0.0, 1.0);
+                let eff_aux_b = (mix.aux_b_send + ch_mod.aux_b_send).clamp(0.0, 1.0);
+                if eff_aux_a > 0.001 {
+                    aux_a_in.0 += l * eff_aux_a;
+                    aux_a_in.1 += r * eff_aux_a;
                 }
-                if mix.aux_b_send > 0.001 {
-                    aux_b_in.0 += l * mix.aux_b_send;
-                    aux_b_in.1 += r * mix.aux_b_send;
+                if eff_aux_b > 0.001 {
+                    aux_b_in.0 += l * eff_aux_b;
+                    aux_b_in.1 += r * eff_aux_b;
                 }
             }
 
@@ -960,6 +1263,14 @@ impl AudioEngine {
             bpm: (self.telemetry.bpm_hundredths.load(Ordering::Relaxed) as f32) / 100.0,
             sample_rate: chosen_sr as f32,
             voice_pool: VoicePool::new(self.sample_gc_tx.clone()),
+            insert_fx1: (0..NUM_CHANNELS)
+                .map(|_| InsertFxProcessor::new(chosen_sr as f32))
+                .collect(),
+            insert_fx2: (0..NUM_CHANNELS)
+                .map(|_| InsertFxProcessor::new(chosen_sr as f32))
+                .collect(),
+            ch_lfo1: std::array::from_fn(|i| LfoState::new(0x1337_0001 + (i as u32) * 17)),
+            ch_lfo2: std::array::from_fn(|i| LfoState::new(0x55AA_0003 + (i as u32) * 29)),
             aux_a: AuxDelayChorus::new(chosen_sr as f32),
             aux_b: AuxReverb::new(chosen_sr as f32),
             cmd_rx,

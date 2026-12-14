@@ -430,6 +430,12 @@ pub enum ModDest {
     SampleStart,
     Lfo1Rate,
     Lfo2Rate,
+    AuxASend,
+    AuxBSend,
+    InsertFx1Mix,
+    InsertFx1Param,
+    InsertFx2Mix,
+    InsertFx2Param,
     /// E-MU Cord-to-Cord modulation: modulates the amount of Modulation Matrix Slot 01..16
     Coord01,
     Coord02,
@@ -546,6 +552,12 @@ pub struct ModTotals {
     pub sample_start: f32,
     pub lfo1_rate: f32,
     pub lfo2_rate: f32,
+    pub aux_a_send: f32,
+    pub aux_b_send: f32,
+    pub insert_fx1_mix: f32,
+    pub insert_fx1_param: f32,
+    pub insert_fx2_mix: f32,
+    pub insert_fx2_param: f32,
 }
 
 #[inline]
@@ -631,6 +643,12 @@ pub fn evaluate_mod_matrix(slots: &[ModMatrixSlot; MOD_SLOTS], inp: &ModInputs<'
             ModDest::SampleStart => out.sample_start += v,
             ModDest::Lfo1Rate => out.lfo1_rate += v * 2.0,
             ModDest::Lfo2Rate => out.lfo2_rate += v * 2.0,
+            ModDest::AuxASend => out.aux_a_send += v,
+            ModDest::AuxBSend => out.aux_b_send += v,
+            ModDest::InsertFx1Mix => out.insert_fx1_mix += v,
+            ModDest::InsertFx1Param => out.insert_fx1_param += v,
+            ModDest::InsertFx2Mix => out.insert_fx2_mix += v,
+            ModDest::InsertFx2Param => out.insert_fx2_param += v,
             _ => {}
         }
     }

@@ -25,7 +25,7 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use voice_engine::{
     import_sfz_file, import_wav_folder, load_wav_file, ChannelMix, ChannelProgram, KeyZone,
-    SynthConfig, NUM_CHANNELS,
+    PresetFxConfig, SynthConfig, NUM_CHANNELS,
 };
 use zplane_filter::ZPlaneParams;
 
@@ -97,6 +97,8 @@ fn apply_channel_program(audio: &AudioEngine, channel: usize, program: ChannelPr
     }
     {
         let mut chs = audio.shadow_channels.lock().unwrap();
+        chs[channel].mix.aux_a_send = program.fx.master_fx1_send.clamp(0.0, 1.0);
+        chs[channel].mix.aux_b_send = program.fx.master_fx2_send.clamp(0.0, 1.0);
         chs[channel].program = program.clone();
     }
     audio.send(AudioCommand::SetChannelProgram {
@@ -199,8 +201,26 @@ fn midi_arm_macro_learn(state: State<'_, AppState>, index: Option<u8>) {
 #[tauri::command]
 fn channel_set_mix(state: State<'_, AppState>, channel: usize, mix: ChannelMix) {
     if channel < NUM_CHANNELS {
-        state.audio.shadow_channels.lock().unwrap()[channel].mix = mix;
+        {
+            let mut chs = state.audio.shadow_channels.lock().unwrap();
+            chs[channel].mix = mix;
+            chs[channel].program.fx.master_fx1_send = mix.aux_a_send.clamp(0.0, 1.0);
+            chs[channel].program.fx.master_fx2_send = mix.aux_b_send.clamp(0.0, 1.0);
+        }
         state.audio.send(AudioCommand::SetChannelMix { channel, mix });
+    }
+}
+
+#[tauri::command]
+fn channel_set_fx(state: State<'_, AppState>, channel: usize, fx: PresetFxConfig) {
+    if channel < NUM_CHANNELS {
+        {
+            let mut chs = state.audio.shadow_channels.lock().unwrap();
+            chs[channel].program.fx = fx;
+            chs[channel].mix.aux_a_send = fx.master_fx1_send.clamp(0.0, 1.0);
+            chs[channel].mix.aux_b_send = fx.master_fx2_send.clamp(0.0, 1.0);
+        }
+        state.audio.send(AudioCommand::SetChannelFx { channel, fx });
     }
 }
 
@@ -1081,6 +1101,7 @@ pub fn run() {
             macro_set_cc,
             midi_arm_macro_learn,
             channel_set_mix,
+            channel_set_fx,
             channel_set_filter,
             channel_set_synth,
             channel_set_env,

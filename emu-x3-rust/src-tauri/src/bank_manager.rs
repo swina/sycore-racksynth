@@ -4,8 +4,8 @@ use crate::modulation_matrix::{
     ModMatrixSlot, ModSource, MOD_SLOTS,
 };
 use crate::voice_engine::{
-    load_wav_file, ChannelMix, ChannelProgram, ChannelRuntime, OutputBus, SynthConfig,
-    SynthWaveform, NUM_CHANNELS,
+    load_wav_file, ChannelMix, ChannelProgram, ChannelRuntime, InsertFxSlot, InsertFxType,
+    OutputBus, PresetFxConfig, SynthConfig, SynthWaveform, NUM_CHANNELS,
 };
 use crate::zplane_filter::{FilterModel, ZPlaneParams};
 use serde::{Deserialize, Serialize};
@@ -170,6 +170,8 @@ impl BankManager {
             }
             ch.mix.output_bus = OutputBus::Stereo1_2;
             ch.mix.level = if i < 4 { 0.86 } else { 0.80 };
+            ch.mix.aux_a_send = ch.program.fx.master_fx1_send;
+            ch.mix.aux_b_send = ch.program.fx.master_fx2_send;
             ch
         })
     }
@@ -728,6 +730,16 @@ pub fn build_factory_presets() -> Vec<ChannelProgram> {
         amount: 0.35,
         dest: ModDest::Coord01,
     };
+    acid_slots[8] = ModMatrixSlot {
+        source: ModSource::MidiK,
+        amount: 0.85,
+        dest: ModDest::AuxASend,
+    };
+    acid_slots[9] = ModMatrixSlot {
+        source: ModSource::MidiL,
+        amount: 0.85,
+        dest: ModDest::AuxBSend,
+    };
 
     let acid_lead = ChannelProgram {
         name: "Z-Plane Acid Lead".to_string(),
@@ -785,6 +797,26 @@ pub fn build_factory_presets() -> Vec<ChannelProgram> {
             key_sync: true,
         },
         mod_matrix: acid_slots,
+        fx: PresetFxConfig {
+            master_fx1_send: 0.18,
+            master_fx2_send: 0.14,
+            slot1: InsertFxSlot {
+                fx_type: InsertFxType::Drive,
+                enabled: true,
+                mix: 0.42,
+                param1: 0.54,
+                param2: 0.68,
+                param3: 0.55,
+            },
+            slot2: InsertFxSlot {
+                fx_type: InsertFxType::Delay,
+                enabled: true,
+                mix: 0.24,
+                param1: 0.36,
+                param2: 0.40,
+                param3: 0.62,
+            },
+        },
         zones: Vec::new(),
     };
 
@@ -814,6 +846,16 @@ pub fn build_factory_presets() -> Vec<ChannelProgram> {
         source: ModSource::MidiA,
         amount: 0.90,
         dest: ModDest::FilterMorph,
+    };
+    choir_slots[5] = ModMatrixSlot {
+        source: ModSource::MidiK,
+        amount: 0.85,
+        dest: ModDest::AuxASend,
+    };
+    choir_slots[6] = ModMatrixSlot {
+        source: ModSource::MidiL,
+        amount: 0.85,
+        dest: ModDest::AuxBSend,
     };
 
     let choir_pad = ChannelProgram {
@@ -872,6 +914,26 @@ pub fn build_factory_presets() -> Vec<ChannelProgram> {
             key_sync: false,
         },
         mod_matrix: choir_slots,
+        fx: PresetFxConfig {
+            master_fx1_send: 0.22,
+            master_fx2_send: 0.42,
+            slot1: InsertFxSlot {
+                fx_type: InsertFxType::Chorus,
+                enabled: true,
+                mix: 0.48,
+                param1: 0.26,
+                param2: 0.62,
+                param3: 0.72,
+            },
+            slot2: InsertFxSlot {
+                fx_type: InsertFxType::Phaser,
+                enabled: true,
+                mix: 0.28,
+                param1: 0.18,
+                param2: 0.55,
+                param3: 0.42,
+            },
+        },
         zones: Vec::new(),
     };
 
@@ -896,6 +958,16 @@ pub fn build_factory_presets() -> Vec<ChannelProgram> {
         source: ModSource::MidiC,
         amount: 0.80,
         dest: ModDest::FilterDrive,
+    };
+    bass_slots[4] = ModMatrixSlot {
+        source: ModSource::MidiK,
+        amount: 0.75,
+        dest: ModDest::AuxASend,
+    };
+    bass_slots[5] = ModMatrixSlot {
+        source: ModSource::MidiL,
+        amount: 0.65,
+        dest: ModDest::AuxBSend,
     };
 
     let sub_bass = ChannelProgram {
@@ -947,6 +1019,26 @@ pub fn build_factory_presets() -> Vec<ChannelProgram> {
         },
         lfo2: LfoParams::default(),
         mod_matrix: bass_slots,
+        fx: PresetFxConfig {
+            master_fx1_send: 0.0,
+            master_fx2_send: 0.05,
+            slot1: InsertFxSlot {
+                fx_type: InsertFxType::Drive,
+                enabled: true,
+                mix: 0.34,
+                param1: 0.45,
+                param2: 0.48,
+                param3: 0.58,
+            },
+            slot2: InsertFxSlot {
+                fx_type: InsertFxType::EqTilt,
+                enabled: true,
+                mix: 0.65,
+                param1: 0.68,
+                param2: 0.42,
+                param3: 0.54,
+            },
+        },
         zones: Vec::new(),
     };
 
@@ -976,6 +1068,16 @@ pub fn build_factory_presets() -> Vec<ChannelProgram> {
         source: ModSource::MidiD,
         amount: 0.75,
         dest: ModDest::FilterResonance,
+    };
+    fm_slots[5] = ModMatrixSlot {
+        source: ModSource::MidiK,
+        amount: 0.85,
+        dest: ModDest::AuxASend,
+    };
+    fm_slots[6] = ModMatrixSlot {
+        source: ModSource::MidiL,
+        amount: 0.85,
+        dest: ModDest::AuxBSend,
     };
 
     let fm_keys = ChannelProgram {
@@ -1027,6 +1129,26 @@ pub fn build_factory_presets() -> Vec<ChannelProgram> {
         },
         lfo2: LfoParams::default(),
         mod_matrix: fm_slots,
+        fx: PresetFxConfig {
+            master_fx1_send: 0.24,
+            master_fx2_send: 0.30,
+            slot1: InsertFxSlot {
+                fx_type: InsertFxType::Chorus,
+                enabled: true,
+                mix: 0.36,
+                param1: 0.32,
+                param2: 0.48,
+                param3: 0.78,
+            },
+            slot2: InsertFxSlot {
+                fx_type: InsertFxType::Tremolo,
+                enabled: true,
+                mix: 0.45,
+                param1: 0.38,
+                param2: 0.55,
+                param3: 0.85,
+            },
+        },
         zones: Vec::new(),
     };
 
