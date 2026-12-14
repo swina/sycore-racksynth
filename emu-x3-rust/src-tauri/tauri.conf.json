@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "EMU-X3 RUST",
+  "productName": "SY.CORE Z-16",
   "version": "0.1.0",
-  "identifier": "com.audiolabs.emux3rust",
+  "identifier": "com.sycore.z16",
   "build": {
     "frontendDist": "../web"
   },
@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "EMU-X3 RUST — 16-Channel Multitimbral Z-Plane Sampler & Synthesizer",
+        "title": "SY.CORE Z-16 — 16-Channel Multitimbral Z-Plane Sampler & Synthesizer",
         "width": 1520,
         "height": 940,
         "minWidth": 1180,

@@ -9,7 +9,7 @@ mod zplane_filter;
 use audio_engine::{
     AudioCommand, AudioEngine, AudioHardwareInfo, BusMatrixConfig, TelemetryFrame,
 };
-use bank_manager::{BankManager, PresetSummary};
+use bank_manager::{BankInfo, BankManager, PresetSummary};
 use crossbeam_channel::bounded;
 use e4b_importer::{parse_e4b_bank, E4bBankSummary, ParsedE4bBank};
 use midi_router::{MidiDeviceList, MidiRouter};
@@ -40,6 +40,8 @@ pub struct ChannelSnapshot {
 pub struct FullRackState {
     pub channels: Vec<ChannelSnapshot>,
     pub bus_config: BusMatrixConfig,
+    pub banks: Vec<BankInfo>,
+    pub active_bank_id: String,
     pub presets: Vec<PresetSummary>,
     pub macro_ccs: [u8; NUM_MACROS],
     pub macro_values: [f32; NUM_MACROS],
@@ -65,7 +67,10 @@ fn snapshot_rack(state: &AppState) -> FullRackState {
         })
         .collect();
     let bus_config = state.audio.shadow_bus_cfg.lock().unwrap().clone();
-    let presets = state.bank.lock().unwrap().list_presets();
+    let (banks, active_bank_id, presets) = {
+        let bm = state.bank.lock().unwrap();
+        (bm.list_banks(), bm.active_bank_id.clone(), bm.list_presets())
+    };
     let mut macro_ccs = [0u8; NUM_MACROS];
     let mut macro_values = [0.0f32; NUM_MACROS];
     for i in 0..NUM_MACROS {
@@ -77,6 +82,8 @@ fn snapshot_rack(state: &AppState) -> FullRackState {
     FullRackState {
         channels,
         bus_config,
+        banks,
+        active_bank_id,
         presets,
         macro_ccs,
         macro_values,
@@ -276,6 +283,35 @@ fn channel_set_mod_slot(
             slot,
         });
     }
+}
+
+#[tauri::command]
+fn channel_set_program(
+    state: State<'_, AppState>,
+    channel: usize,
+    mut program: ChannelProgram,
+    keep_zones: bool,
+) -> Result<ChannelSnapshot, String> {
+    if channel >= NUM_CHANNELS {
+        return Err("Invalid channel".to_string());
+    }
+    if keep_zones {
+        let chs = state.audio.shadow_channels.lock().unwrap();
+        let existing_zones = chs[channel].program.zones.clone();
+        if !existing_zones.is_empty() {
+            program.zones = existing_zones;
+            program.synth.use_samples = true;
+        }
+    } else {
+        program.zones.clear();
+    }
+    apply_channel_program(&state.audio, channel, program);
+    let chs = state.audio.shadow_channels.lock().unwrap();
+    Ok(ChannelSnapshot {
+        index: channel,
+        program: chs[channel].program.clone(),
+        mix: chs[channel].mix,
+    })
 }
 
 #[tauri::command]
@@ -590,6 +626,188 @@ fn e4b_load_bank_to_multi(state: State<'_, AppState>) -> Result<FullRackState, S
     Ok(snapshot_rack(&state))
 }
 
+#[tauri::command]
+fn e4b_merge_to_bank(
+    state: State<'_, AppState>,
+    target_bank_id: Option<String>,
+    new_bank_name: Option<String>,
+    preset_indices: Option<Vec<usize>>,
+    collect_samples: bool,
+) -> Result<FullRackState, String> {
+    let (e4b_name, selected_programs) = {
+        let guard = state.loaded_e4b.lock().unwrap();
+        let bank = guard
+            .as_ref()
+            .ok_or_else(|| "No E4B bank currently loaded".to_string())?;
+        let progs: Vec<ChannelProgram> = match preset_indices {
+            Some(indices) if !indices.is_empty() => indices
+                .into_iter()
+                .filter_map(|i| bank.programs.get(i).cloned())
+                .collect(),
+            _ => bank.programs.clone(),
+        };
+        (bank.summary.bank_name.clone(), progs)
+    };
+    if selected_programs.is_empty() {
+        return Err("No presets selected to merge from E4B".to_string());
+    }
+    {
+        let mut bm = state.bank.lock().unwrap();
+        let bank_id = if let Some(ref existing) = target_bank_id {
+            if !existing.trim().is_empty() {
+                existing.clone()
+            } else {
+                let name = new_bank_name
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or(&e4b_name);
+                bm.create_bank(name)?.id
+            }
+        } else {
+            let name = new_bank_name
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(&e4b_name);
+            bm.create_bank(name)?.id
+        };
+        bm.merge_programs_into_bank(&bank_id, &selected_programs, collect_samples)?;
+    }
+    Ok(snapshot_rack(&state))
+}
+
+// ==================== BANK MANAGEMENT & IMPORT/EXPORT COMMANDS ====================
+
+#[tauri::command]
+fn bank_select(state: State<'_, AppState>, bank_id: String) -> Result<FullRackState, String> {
+    state.bank.lock().unwrap().select_bank(&bank_id)?;
+    Ok(snapshot_rack(&state))
+}
+
+#[tauri::command]
+fn bank_create(state: State<'_, AppState>, name: String) -> Result<FullRackState, String> {
+    state.bank.lock().unwrap().create_bank(&name)?;
+    Ok(snapshot_rack(&state))
+}
+
+#[tauri::command]
+fn bank_delete(state: State<'_, AppState>, bank_id: String) -> Result<FullRackState, String> {
+    state.bank.lock().unwrap().delete_bank(&bank_id)?;
+    Ok(snapshot_rack(&state))
+}
+
+#[tauri::command]
+fn bank_save_channel_preset(
+    state: State<'_, AppState>,
+    channel: usize,
+    bank_id: String,
+    preset_name: String,
+    collect_samples: bool,
+) -> Result<FullRackState, String> {
+    if channel >= NUM_CHANNELS {
+        return Err("Invalid channel".to_string());
+    }
+    let mut prog = state.audio.shadow_channels.lock().unwrap()[channel]
+        .program
+        .clone();
+    if !preset_name.trim().is_empty() {
+        prog.name = preset_name.trim().to_string();
+        state.audio.shadow_channels.lock().unwrap()[channel]
+            .program
+            .name = prog.name.clone();
+    }
+    state
+        .bank
+        .lock()
+        .unwrap()
+        .save_preset_to_bank(&bank_id, &prog, collect_samples)?;
+    Ok(snapshot_rack(&state))
+}
+
+#[tauri::command]
+fn bank_remove_preset(
+    state: State<'_, AppState>,
+    bank_id: String,
+    preset_index: usize,
+) -> Result<FullRackState, String> {
+    state
+        .bank
+        .lock()
+        .unwrap()
+        .remove_preset_from_bank(&bank_id, preset_index)?;
+    Ok(snapshot_rack(&state))
+}
+
+#[tauri::command]
+async fn bank_export_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    bank_id: String,
+    collect_samples: bool,
+) -> Result<Option<String>, String> {
+    let default_dir = state.bank.lock().unwrap().banks_dir.clone();
+    let default_name = format!("{}.x3bank.json", bank_id.replace(' ', "_"));
+    let app_clone = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app_clone
+            .dialog()
+            .file()
+            .set_directory(default_dir)
+            .set_file_name(default_name)
+            .add_filter("SY.CORE Z-16 Preset Bank (.x3bank.json)", &["json"])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|e| format!("Dialog error: {}", e))?;
+
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path_buf = file_path
+        .into_path()
+        .map_err(|e| format!("Invalid export path: {}", e))?;
+    let exported = state
+        .bank
+        .lock()
+        .unwrap()
+        .export_bank_to_path(&bank_id, &path_buf, collect_samples)?;
+    Ok(Some(exported))
+}
+
+#[tauri::command]
+async fn bank_import_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    merge_into_bank_id: Option<String>,
+    collect_samples: bool,
+) -> Result<Option<FullRackState>, String> {
+    let default_dir = state.bank.lock().unwrap().banks_dir.clone();
+    let app_clone = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app_clone
+            .dialog()
+            .file()
+            .set_directory(default_dir)
+            .add_filter("SY.CORE Z-16 Bank or Preset (.json)", &["json"])
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| format!("Dialog error: {}", e))?;
+
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path_buf = file_path
+        .into_path()
+        .map_err(|e| format!("Invalid import path: {}", e))?;
+
+    state.bank.lock().unwrap().import_bank_from_path(
+        &path_buf,
+        merge_into_bank_id.as_deref(),
+        collect_samples,
+    )?;
+    Ok(Some(snapshot_rack(&state)))
+}
+
 // ==================== PRESET & MULTI-SETUP BANK COMMANDS ====================
 
 #[tauri::command]
@@ -625,7 +843,7 @@ async fn preset_load_json_dialog(
         app_clone
             .dialog()
             .file()
-            .add_filter("EMU-X3 Preset", &["json"])
+            .add_filter("SY.CORE Z-16 Preset", &["json"])
             .blocking_pick_file()
     })
     .await
@@ -677,7 +895,7 @@ async fn preset_save_channel_dialog(
             .file()
             .set_directory(default_dir)
             .set_file_name(default_name)
-            .add_filter("EMU-X3 Channel Preset", &["json"])
+            .add_filter("SY.CORE Z-16 Channel Preset", &["json"])
             .blocking_save_file()
     })
     .await
@@ -706,7 +924,7 @@ async fn multi_save_dialog(
 ) -> Result<Option<String>, String> {
     let default_dir = state.bank.lock().unwrap().multis_dir.clone();
     let clean_name = if multi_name.trim().is_empty() {
-        "EMU_X3_Multi".to_string()
+        "SYCORE_Z16_Multi".to_string()
     } else {
         multi_name.trim().to_string()
     };
@@ -718,7 +936,7 @@ async fn multi_save_dialog(
             .file()
             .set_directory(default_dir)
             .set_file_name(file_name)
-            .add_filter("EMU-X3 Multi-Setup", &["json"])
+            .add_filter("SY.CORE Z-16 Multi-Setup", &["json"])
             .blocking_save_file()
     })
     .await
@@ -767,7 +985,7 @@ async fn multi_load_dialog(
             .dialog()
             .file()
             .set_directory(default_dir)
-            .add_filter("EMU-X3 Multi-Setup", &["json"])
+            .add_filter("SY.CORE Z-16 Multi-Setup", &["json"])
             .blocking_pick_file()
     })
     .await
@@ -868,6 +1086,7 @@ pub fn run() {
             channel_set_env,
             channel_set_lfo,
             channel_set_mod_slot,
+            channel_set_program,
             channel_trigger_note,
             bus_set_config,
             channel_update_zone,
@@ -878,6 +1097,14 @@ pub fn run() {
             e4b_open_bank_dialog,
             e4b_load_preset_to_channel,
             e4b_load_bank_to_multi,
+            e4b_merge_to_bank,
+            bank_select,
+            bank_create,
+            bank_delete,
+            bank_save_channel_preset,
+            bank_remove_preset,
+            bank_export_dialog,
+            bank_import_dialog,
             preset_load_to_channel,
             preset_load_json_dialog,
             preset_save_channel_dialog,
@@ -885,5 +1112,5 @@ pub fn run() {
             multi_load_dialog,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running EMU-X3 RUST");
+        .expect("error while running SY.CORE Z-16");
 }

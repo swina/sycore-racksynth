@@ -19,6 +19,23 @@ pub struct PresetSummary {
     pub category: String,
     pub file_path: String,
     pub is_factory: bool,
+    pub zone_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PresetBank {
+    pub id: String,
+    pub name: String,
+    pub presets: Vec<ChannelProgram>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BankInfo {
+    pub id: String,
+    pub name: String,
+    pub preset_count: usize,
+    pub file_path: String,
+    pub is_factory: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,22 +53,28 @@ pub struct MultiSetup {
     pub macros: Vec<MacroControl>,
 }
 
+pub const FACTORY_BANK_ID: &str = "00_Factory_Bank";
+
 pub struct BankManager {
     pub presets_dir: PathBuf,
+    pub banks_dir: PathBuf,
     pub multis_dir: PathBuf,
+    pub active_bank_id: String,
     pub factory_presets: Vec<ChannelProgram>,
 }
 
 impl BankManager {
     pub fn new(base_dir: PathBuf) -> Self {
         let presets_dir = base_dir.join("presets");
+        let banks_dir = base_dir.join("banks");
         let multis_dir = base_dir.join("multis");
         let _ = fs::create_dir_all(&presets_dir);
+        let _ = fs::create_dir_all(&banks_dir);
         let _ = fs::create_dir_all(&multis_dir);
 
         let factory_presets = build_factory_presets();
 
-        // Write factory presets on first launch if presets directory is empty
+        // Keep legacy factory preset JSONs populated for single-preset browsing
         for (idx, preset) in factory_presets.iter().enumerate() {
             let fname = format!("{:02}_{}.json", idx + 1, sanitize_filename(&preset.name));
             let p = presets_dir.join(fname);
@@ -62,11 +85,76 @@ impl BankManager {
             }
         }
 
+        // Ensure default Factory Bank exists in banks_dir
+        let factory_bank_path = banks_dir.join(format!("{}.x3bank.json", FACTORY_BANK_ID));
+        if !factory_bank_path.exists() {
+            let mut initial_presets = factory_presets.clone();
+            // Also migrate any extra user presets saved previously in presets_dir
+            if let Ok(entries) = fs::read_dir(&presets_dir) {
+                let mut legacy: Vec<PathBuf> = entries
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| {
+                        p.is_file()
+                            && p.extension()
+                                .and_then(|e| e.to_str())
+                                .map(|e| e.eq_ignore_ascii_case("json"))
+                                .unwrap_or(false)
+                    })
+                    .collect();
+                legacy.sort();
+                for path in legacy {
+                    if let Ok(text) = fs::read_to_string(&path) {
+                        if let Ok(prog) = serde_json::from_str::<ChannelProgram>(&text) {
+                            if !initial_presets.iter().any(|p| p.name == prog.name) {
+                                initial_presets.push(prog);
+                            }
+                        }
+                    }
+                }
+            }
+            let bank = PresetBank {
+                id: FACTORY_BANK_ID.to_string(),
+                name: "Factory Bank".to_string(),
+                presets: initial_presets,
+            };
+            if let Ok(json) = serde_json::to_string_pretty(&bank) {
+                let _ = fs::write(&factory_bank_path, json);
+            }
+        }
+
         Self {
             presets_dir,
+            banks_dir,
             multis_dir,
+            active_bank_id: FACTORY_BANK_ID.to_string(),
             factory_presets,
         }
+    }
+
+    fn bank_file_path(&self, bank_id: &str) -> PathBuf {
+        let safe = sanitize_filename(bank_id);
+        self.banks_dir.join(format!("{}.x3bank.json", safe))
+    }
+
+    fn read_bank_by_id(&self, bank_id: &str) -> Result<PresetBank, String> {
+        let path = self.bank_file_path(bank_id);
+        let text = fs::read_to_string(&path)
+            .map_err(|e| format!("Failed to read bank '{}': {}", bank_id, e))?;
+        let mut bank: PresetBank =
+            serde_json::from_str(&text).map_err(|e| format!("Invalid bank JSON: {}", e))?;
+        if bank.id.is_empty() {
+            bank.id = sanitize_filename(bank_id);
+        }
+        Ok(bank)
+    }
+
+    fn write_bank(&self, bank: &PresetBank) -> Result<PathBuf, String> {
+        let path = self.bank_file_path(&bank.id);
+        let json = serde_json::to_string_pretty(bank)
+            .map_err(|e| format!("Failed to serialize bank: {}", e))?;
+        fs::write(&path, json).map_err(|e| format!("Failed to write bank: {}", e))?;
+        Ok(path)
     }
 
     /// Creates the default 16-channel Multi-Rack preloaded with the 4 ready-to-play factory synth presets on CH 01–04.
@@ -80,16 +168,15 @@ impl BankManager {
                 ch.program.name = format!("Init Ch {:02}", i + 1);
                 ch.program.category = "Init".to_string();
             }
-            // Spread initial factory channels onto clean defaults
             ch.mix.output_bus = OutputBus::Stereo1_2;
             ch.mix.level = if i < 4 { 0.86 } else { 0.80 };
             ch
         })
     }
 
-    pub fn list_presets(&self) -> Vec<PresetSummary> {
+    pub fn list_banks(&self) -> Vec<BankInfo> {
         let mut out = Vec::new();
-        let mut files: Vec<PathBuf> = fs::read_dir(&self.presets_dir)
+        let mut files: Vec<PathBuf> = fs::read_dir(&self.banks_dir)
             .ok()
             .into_iter()
             .flatten()
@@ -97,53 +184,299 @@ impl BankManager {
             .map(|e| e.path())
             .filter(|p| {
                 p.is_file()
-                    && p.extension()
-                        .and_then(|e| e.to_str())
-                        .map(|e| e.eq_ignore_ascii_case("json"))
+                    && p.file_name()
+                        .and_then(|n| n.to_str())
+                        .map(|n| n.ends_with(".x3bank.json"))
                         .unwrap_or(false)
             })
             .collect();
         files.sort();
 
-        for (idx, path) in files.iter().enumerate() {
-            if let Ok(text) = fs::read_to_string(path) {
-                if let Ok(prog) = serde_json::from_str::<ChannelProgram>(&text) {
-                    out.push(PresetSummary {
-                        index: idx,
-                        name: prog.name,
-                        category: prog.category,
+        for path in files {
+            if let Ok(text) = fs::read_to_string(&path) {
+                if let Ok(bank) = serde_json::from_str::<PresetBank>(&text) {
+                    out.push(BankInfo {
+                        is_factory: bank.id == FACTORY_BANK_ID,
+                        id: bank.id,
+                        name: bank.name,
+                        preset_count: bank.presets.len(),
                         file_path: path.to_string_lossy().to_string(),
-                        is_factory: idx < self.factory_presets.len(),
                     });
                 }
             }
         }
 
         if out.is_empty() {
-            for (idx, prog) in self.factory_presets.iter().enumerate() {
-                out.push(PresetSummary {
-                    index: idx,
-                    name: prog.name.clone(),
-                    category: prog.category.clone(),
-                    file_path: format!("factory://{}", idx),
-                    is_factory: true,
-                });
-            }
+            out.push(BankInfo {
+                id: FACTORY_BANK_ID.to_string(),
+                name: "Factory Bank".to_string(),
+                preset_count: self.factory_presets.len(),
+                file_path: self
+                    .bank_file_path(FACTORY_BANK_ID)
+                    .to_string_lossy()
+                    .to_string(),
+                is_factory: true,
+            });
         }
         out
     }
 
+    pub fn select_bank(&mut self, bank_id: &str) -> Result<(), String> {
+        let bank = self.read_bank_by_id(bank_id)?;
+        self.active_bank_id = bank.id;
+        Ok(())
+    }
+
+    pub fn create_bank(&mut self, name: &str) -> Result<BankInfo, String> {
+        let trimmed = name.trim();
+        let display_name = if trimmed.is_empty() {
+            "User Bank".to_string()
+        } else {
+            trimmed.to_string()
+        };
+        let base_id = sanitize_filename(&display_name);
+        let mut id = base_id.clone();
+        let mut n = 2usize;
+        while self.bank_file_path(&id).exists() {
+            id = format!("{}_{}", base_id, n);
+            n += 1;
+        }
+        let bank = PresetBank {
+            id: id.clone(),
+            name: display_name.clone(),
+            presets: Vec::new(),
+        };
+        let path = self.write_bank(&bank)?;
+        self.active_bank_id = id.clone();
+        Ok(BankInfo {
+            id,
+            name: display_name,
+            preset_count: 0,
+            file_path: path.to_string_lossy().to_string(),
+            is_factory: false,
+        })
+    }
+
+    pub fn delete_bank(&mut self, bank_id: &str) -> Result<(), String> {
+        if bank_id == FACTORY_BANK_ID {
+            return Err("Factory Bank cannot be deleted".to_string());
+        }
+        let path = self.bank_file_path(bank_id);
+        if path.exists() {
+            fs::remove_file(&path).map_err(|e| format!("Failed to delete bank: {}", e))?;
+        }
+        if self.active_bank_id == bank_id {
+            self.active_bank_id = FACTORY_BANK_ID.to_string();
+        }
+        Ok(())
+    }
+
+    pub fn save_preset_to_bank(
+        &mut self,
+        bank_id: &str,
+        program: &ChannelProgram,
+        collect_samples: bool,
+    ) -> Result<BankInfo, String> {
+        let mut bank = self.read_bank_by_id(bank_id)?;
+        let bank_path = self.bank_file_path(&bank.id);
+        let mut to_store = program.clone();
+        if collect_samples {
+            collect_zone_samples(&mut to_store, &bank_path)?;
+        }
+        if let Some(existing) = bank
+            .presets
+            .iter_mut()
+            .find(|p| p.name.eq_ignore_ascii_case(&to_store.name))
+        {
+            *existing = to_store;
+        } else {
+            bank.presets.push(to_store);
+        }
+        let path = self.write_bank(&bank)?;
+        self.active_bank_id = bank.id.clone();
+        Ok(BankInfo {
+            is_factory: bank.id == FACTORY_BANK_ID,
+            id: bank.id,
+            name: bank.name,
+            preset_count: bank.presets.len(),
+            file_path: path.to_string_lossy().to_string(),
+        })
+    }
+
+    pub fn remove_preset_from_bank(
+        &mut self,
+        bank_id: &str,
+        preset_index: usize,
+    ) -> Result<(), String> {
+        let mut bank = self.read_bank_by_id(bank_id)?;
+        if preset_index >= bank.presets.len() {
+            return Err("Preset index out of range".to_string());
+        }
+        bank.presets.remove(preset_index);
+        self.write_bank(&bank)?;
+        Ok(())
+    }
+
+    /// Merges one or more ChannelPrograms (e.g., from an .E4B bank or another .x3bank.json) into `target_bank_id`.
+    pub fn merge_programs_into_bank(
+        &mut self,
+        target_bank_id: &str,
+        programs: &[ChannelProgram],
+        collect_samples: bool,
+    ) -> Result<(BankInfo, usize), String> {
+        let mut bank = self.read_bank_by_id(target_bank_id)?;
+        let bank_path = self.bank_file_path(&bank.id);
+        let mut added = 0usize;
+
+        for prog in programs {
+            let mut item = prog.clone();
+            if collect_samples {
+                collect_zone_samples(&mut item, &bank_path)?;
+            }
+            // Deduplicate identical names by appending numeric suffix so existing presets are never silently lost
+            let base_name = if item.name.trim().is_empty() {
+                format!("Imported {:03}", bank.presets.len() + 1)
+            } else {
+                item.name.trim().to_string()
+            };
+            let mut candidate = base_name.clone();
+            let mut suffix = 2usize;
+            while bank
+                .presets
+                .iter()
+                .any(|p| p.name.eq_ignore_ascii_case(&candidate))
+            {
+                candidate = format!("{} ({})", base_name, suffix);
+                suffix += 1;
+            }
+            item.name = candidate;
+            bank.presets.push(item);
+            added += 1;
+        }
+
+        let path = self.write_bank(&bank)?;
+        self.active_bank_id = bank.id.clone();
+        Ok((
+            BankInfo {
+                is_factory: bank.id == FACTORY_BANK_ID,
+                id: bank.id,
+                name: bank.name,
+                preset_count: bank.presets.len(),
+                file_path: path.to_string_lossy().to_string(),
+            },
+            added,
+        ))
+    }
+
+    pub fn export_bank_to_path(
+        &self,
+        bank_id: &str,
+        dest_path: &Path,
+        collect_samples: bool,
+    ) -> Result<String, String> {
+        let mut bank = self.read_bank_by_id(bank_id)?;
+        for prog in &mut bank.presets {
+            rehydrate_program_samples(prog, &self.banks_dir);
+            if collect_samples {
+                collect_zone_samples(prog, dest_path)?;
+            }
+        }
+        let json = serde_json::to_string_pretty(&bank)
+            .map_err(|e| format!("Failed to serialize bank export: {}", e))?;
+        fs::write(dest_path, json).map_err(|e| format!("Failed to write bank export: {}", e))?;
+        Ok(dest_path.to_string_lossy().to_string())
+    }
+
+    pub fn import_bank_from_path(
+        &mut self,
+        src_path: &Path,
+        merge_into_bank_id: Option<&str>,
+        collect_samples: bool,
+    ) -> Result<(BankInfo, usize), String> {
+        let text = fs::read_to_string(src_path)
+            .map_err(|e| format!("Failed to read bank file '{}': {}", src_path.display(), e))?;
+        let src_base_dir = src_path.parent().unwrap_or_else(|| Path::new("."));
+
+        // Accept either a full PresetBank (.x3bank.json) or a single ChannelProgram (.json)
+        let (import_name, mut programs) =
+            if let Ok(bank) = serde_json::from_str::<PresetBank>(&text) {
+                (bank.name, bank.presets)
+            } else if let Ok(single) = serde_json::from_str::<ChannelProgram>(&text) {
+                let n = single.name.clone();
+                (n, vec![single])
+            } else {
+                return Err("File is neither a valid SY.CORE Z-16 Bank (.x3bank.json) nor a Channel Preset (.json)".to_string());
+            };
+
+        for prog in &mut programs {
+            rehydrate_program_samples(prog, src_base_dir);
+        }
+
+        let target_id = if let Some(existing_id) = merge_into_bank_id {
+            existing_id.to_string()
+        } else {
+            let fallback_name = src_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Imported_Bank")
+                .trim_end_matches(".x3bank")
+                .to_string();
+            let chosen_name = if import_name.trim().is_empty() {
+                fallback_name
+            } else {
+                import_name
+            };
+            self.create_bank(&chosen_name)?.id
+        };
+
+        self.merge_programs_into_bank(&target_id, &programs, collect_samples)
+    }
+
+    pub fn list_presets(&self) -> Vec<PresetSummary> {
+        if let Ok(bank) = self.read_bank_by_id(&self.active_bank_id) {
+            let is_fact_bank = bank.id == FACTORY_BANK_ID;
+            let bank_path = self.bank_file_path(&bank.id).to_string_lossy().to_string();
+            return bank
+                .presets
+                .iter()
+                .enumerate()
+                .map(|(idx, prog)| PresetSummary {
+                    index: idx,
+                    name: prog.name.clone(),
+                    category: prog.category.clone(),
+                    file_path: format!("{}#{}", bank_path, idx),
+                    is_factory: is_fact_bank && idx < self.factory_presets.len(),
+                    zone_count: prog.zones.len(),
+                })
+                .collect();
+        }
+
+        self.factory_presets
+            .iter()
+            .enumerate()
+            .map(|(idx, prog)| PresetSummary {
+                index: idx,
+                name: prog.name.clone(),
+                category: prog.category.clone(),
+                file_path: format!("factory://{}", idx),
+                is_factory: true,
+                zone_count: prog.zones.len(),
+            })
+            .collect()
+    }
+
     pub fn load_preset_by_index(&self, pc_index: usize) -> Result<ChannelProgram, String> {
-        let list = self.list_presets();
-        if list.is_empty() {
-            return Err("No presets available".to_string());
+        if let Ok(bank) = self.read_bank_by_id(&self.active_bank_id) {
+            if !bank.presets.is_empty() {
+                let mut prog = bank.presets[pc_index % bank.presets.len()].clone();
+                rehydrate_program_samples(&mut prog, &self.banks_dir);
+                return Ok(prog);
+            }
         }
-        let chosen = &list[pc_index % list.len()];
-        if let Some(rest) = chosen.file_path.strip_prefix("factory://") {
-            let fi = rest.parse::<usize>().unwrap_or(0);
-            return Ok(self.factory_presets[fi % self.factory_presets.len()].clone());
+        if self.factory_presets.is_empty() {
+            return Err("No presets available in active bank".to_string());
         }
-        load_channel_preset_from_path(Path::new(&chosen.file_path))
+        Ok(self.factory_presets[pc_index % self.factory_presets.len()].clone())
     }
 
     pub fn load_preset_from_path(&self, path: &Path) -> Result<ChannelProgram, String> {
@@ -282,13 +615,17 @@ fn collect_zone_samples(prog: &mut ChannelProgram, target_json: &Path) -> Result
         return Ok(());
     }
     let parent = target_json.parent().unwrap_or_else(|| Path::new("."));
-    let stem = target_json
+    let raw_stem = target_json
         .file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("samples");
+        .unwrap_or("samples")
+        .trim_end_matches(".x3bank");
+    let stem = sanitize_filename(raw_stem);
     let samples_dir = parent.join(format!("{}_samples", stem));
     fs::create_dir_all(&samples_dir)
         .map_err(|e| format!("Failed to create sample collection folder: {}", e))?;
+
+    let prog_tag = sanitize_filename(&prog.name);
 
     for (idx, z) in prog.zones.iter_mut().enumerate() {
         let src = Path::new(&z.sample_path);
@@ -298,11 +635,13 @@ fn collect_zone_samples(prog: &mut ChannelProgram, target_json: &Path) -> Result
                 .and_then(|s| s.to_str())
                 .unwrap_or("sample.wav");
             let dest = samples_dir.join(fname);
-            let _ = fs::copy(src, &dest);
+            if dest != src {
+                let _ = fs::copy(src, &dest);
+            }
             z.sample_path = format!("{}_samples/{}", stem, fname);
         } else if let Some(ref buf) = z.sample {
-            // Also export in-memory E4B extracted samples as clean 16-bit WAV when Collect Samples is enabled!
-            let fname = format!("{:02}_{}.wav", idx + 1, sanitize_filename(&buf.name));
+            // Export in-memory E4B extracted samples as clean 16-bit WAV when Collect Samples is enabled
+            let fname = format!("{}_{:02}_{}.wav", prog_tag, idx + 1, sanitize_filename(&buf.name));
             let dest = samples_dir.join(&fname);
             let channels = if buf.right.is_empty() { 1 } else { 2 };
             let spec = hound::WavSpec {

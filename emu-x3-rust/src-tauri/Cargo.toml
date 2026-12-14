@@ -1,8 +1,8 @@
 [package]
 name = "emu-x3-rust"
 version = "0.1.0"
-description = "EMU-X3 RUST — 16-Channel Multitimbral Z-Plane Sampler & Synthesizer with Multi-Out Audio Routing and E4B/SFZ/WAV Import"
-authors = ["Audio Engineering Labs"]
+description = "SY.CORE Z-16 — 16-Channel Multitimbral Z-Plane Sampler & Synthesizer with Multi-Out Audio Routing and E4B/SFZ/WAV Import"
+authors = ["SY.CORE Audio Instruments"]
 edition = "2021"
 
 [lib]

@@ -44,7 +44,7 @@ impl MidiRouter {
 
     pub fn list_inputs(&self) -> MidiDeviceList {
         let mut inputs = Vec::new();
-        if let Ok(mut midi_in) = MidiInput::new("EMU-X3-Scan") {
+        if let Ok(mut midi_in) = MidiInput::new("SYCORE-Z16-Scan") {
             midi_in.ignore(Ignore::None);
             for p in midi_in.ports() {
                 if let Ok(name) = midi_in.port_name(&p) {
@@ -72,7 +72,7 @@ impl MidiRouter {
         }
 
         let mut midi_in =
-            MidiInput::new("EMU-X3-IN").map_err(|e| format!("MIDI init error: {}", e))?;
+            MidiInput::new("SYCORE-Z16-IN").map_err(|e| format!("MIDI init error: {}", e))?;
         midi_in.ignore(Ignore::None);
 
         let target_port = midi_in
@@ -93,7 +93,7 @@ impl MidiRouter {
         let conn = midi_in
             .connect(
                 &target_port,
-                "emu-x3-multitimbral-in",
+                "sycore-z16-multitimbral-in",
                 move |_stamp, msg, _| {
                     if msg.is_empty() {
                         return;

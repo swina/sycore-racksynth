@@ -973,7 +973,7 @@ impl AudioEngine {
         let mut scratch_f32 = vec![0.0f32; max_scratch];
 
         let err_fn = |err| {
-            eprintln!("[EMU-X3] Audio stream error: {}", err);
+            eprintln!("[SY.CORE Z-16] Audio stream error: {}", err);
         };
 
         let build_res = match chosen_fmt {
@@ -1078,7 +1078,7 @@ impl AudioEngine {
                         move |data: &mut [f32], _| {
                             rt2.render_block_f32(data);
                         },
-                        |err| eprintln!("[EMU-X3] Audio fallback error: {}", err),
+                        |err| eprintln!("[SY.CORE Z-16] Audio fallback error: {}", err),
                         None,
                     )
                     .map_err(|e2| format!("Audio stream failed: {} / fallback: {}", e, e2))?

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>EMU-X3 RUST — 16-Channel Multitimbral Z-Plane Sampler &amp; Synthesizer</title>
+<title>SY.CORE Z-16 — 16-Channel Multitimbral Z-Plane Sampler &amp; Synthesizer</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Orbitron:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -152,16 +152,31 @@ html, body {
   flex-direction: column;
   justify-content: center;
   margin-left: 6px;
-  min-width: 158px;
+  min-width: 172px;
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 3px;
+  transition: background 0.15s ease;
+}
+.brand-lockup:hover {
+  background: rgba(255, 159, 28, 0.08);
 }
 .brand-logo {
   font-family: var(--font-logo);
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 800;
-  letter-spacing: 0.14em;
-  color: #cfd8e3;
+  letter-spacing: 0.12em;
+  color: #e6edf5;
   text-shadow: 0 -1px 0 rgba(0,0,0,0.9), 0 1px 0 rgba(255,255,255,0.16);
   line-height: 1;
+  white-space: nowrap;
+}
+.brand-model {
+  color: var(--amber);
+  text-shadow: 0 0 12px rgba(255, 159, 28, 0.45);
 }
 .brand-sub {
   font-family: var(--font-mono);
@@ -386,18 +401,54 @@ html, body {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 .mini-tel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 252px;
+  min-width: 252px;
+  max-width: 252px;
+  flex-shrink: 0;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 10px;
   color: var(--text-1);
   background: #06080b;
   border: 1px solid #222a35;
-  padding: 4px 7px;
+  padding: 4px 8px;
   border-radius: 2px;
   white-space: nowrap;
+  overflow: hidden;
+  contain: layout style;
 }
-.mini-tel b { color: var(--phosphor); }
+.tel-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.tel-sep { color: #313c4a; }
+.mini-tel b {
+  display: inline-block;
+  color: var(--phosphor);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+#rail-hw-ch { width: 32px; }
+#rail-voices { width: 46px; }
+#rail-cpu { width: 44px; }
+.diag-readout {
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  min-height: 32px;
+  contain: layout style;
+}
 
 /* ==================== MAIN FACEPLATE STAGE ==================== */
 #stage-frame {
@@ -890,47 +941,280 @@ select:focus, input:focus { border-color: var(--amber); }
 .param-slider.phosphor { accent-color: var(--phosphor); }
 .param-slider.cyan { accent-color: var(--cyan); }
 
-/* PART MIXER (16 CHANNELS) */
-#mixer-rack {
-  display: grid;
-  grid-template-columns: repeat(16, minmax(78px, 1fr));
-  gap: 4px;
+/* PART MIXER (16-ROW HARDWARE TABLE: MIDI CH | MUTE | SOLO | PRESET NAME | OPEN ^ | VOLUME | PAN | AUX | EDIT) */
+#mixer-table-shell {
   flex: 1;
   min-height: 0;
-  overflow-x: auto;
-}
-.ch-strip {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  background: #0d1116;
-  border: 1px solid #222b36;
-  padding: 5px 4px;
+  background: #090c10;
+  border: 1px solid #252f3d;
   border-radius: 3px;
+  overflow: hidden;
 }
-.ch-strip.selected { border-color: var(--amber); background: #16140e; }
-.ch-head { display: flex; align-items: center; justify-content: space-between; font-family: var(--font-mono); font-size: 10px; font-weight: 700; }
+.mx-grid-cols {
+  display: grid;
+  grid-template-columns: 78px 46px 46px minmax(170px, 1.55fr) 44px minmax(140px, 1.15fr) minmax(126px, 1fr) 168px 60px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+}
+.mx-header {
+  height: 26px;
+  background: #0f141b;
+  border-bottom: 1px solid #283342;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-2);
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+#mixer-rack {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.mx-row {
+  min-height: 33px;
+  flex: 1 0 33px;
+  border-bottom: 1px solid #161d26;
+  background: #0c1015;
+  transition: background 0.08s;
+}
+.mx-row:nth-child(even) { background: #0e1319; }
+.mx-row:hover { background: #141a23; }
+.mx-row.selected {
+  background: #1b170e;
+  box-shadow: inset 3px 0 0 var(--amber);
+}
+.mx-ch-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.mx-ch-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+}
 .ch-num { color: var(--amber); }
-.ch-act { width: 6px; height: 6px; background: #1b242f; border: 1px solid #2b3847; }
-.ch-act.on { background: var(--phosphor); border-color: var(--phosphor); }
-.ch-preset-btn {
-  width: 100%; background: #05070a; border: 1px solid #2b3544; color: var(--amber-bright);
-  font-family: var(--font-mono); font-size: 9px; padding: 3px 4px; text-align: left;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+.ch-act { width: 7px; height: 7px; border-radius: 1px; background: #1b242f; border: 1px solid #2b3847; }
+.ch-act.on { background: var(--phosphor); border-color: var(--phosphor); box-shadow: 0 0 6px rgba(20,241,178,0.7); }
+.mx-meter-track {
+  width: 100%;
+  height: 3px;
+  background: #040608;
+  border: 1px solid #1d2633;
+  overflow: hidden;
 }
-.ch-preset-btn:hover { border-color: var(--amber); }
-.ch-bus-sel { width: 100%; font-size: 9px; padding: 2px; color: var(--phosphor); }
-.ch-fader-row { display: flex; gap: 4px; flex: 1; min-height: 110px; }
-.ch-fader-col { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 3px; }
-.ch-mini-lbl { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 8px; color: var(--text-2); }
-.ch-mini-lbl span:last-child { color: var(--text-1); }
-.ch-meter { width: 8px; background: #040608; border: 1px solid #202935; display: flex; flex-direction: column; justify-content: flex-end; }
-.ch-meter-fill { width: 100%; height: 0%; background: linear-gradient(to top, #b45309 0%, #ff9f1c 70%, #f43f5e 100%); }
-.ch-btn-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 2px; }
-.ch-btn { background: #080b0f; border: 1px solid #2c3746; color: var(--text-1); font-family: var(--font-mono); font-size: 9px; font-weight: 700; padding: 3px 0; cursor: pointer; }
+.mx-meter-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #0ea57c 0%, #ff9f1c 72%, #f43f5e 100%);
+}
+.mx-preset-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #05070a;
+  border: 1px solid #222c39;
+  border-radius: 2px;
+  padding: 4px 8px;
+  min-width: 0;
+  cursor: pointer;
+}
+.mx-preset-cell:hover { border-color: var(--amber); }
+.mx-preset-name {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--amber-bright);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mx-preset-cat {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  color: var(--text-2);
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+.mx-open-btn {
+  width: 34px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, #272f3a 0%, #161b22 100%);
+  border: 1px solid #3c4757;
+  border-radius: 2px;
+  color: var(--amber-bright);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mx-open-btn:hover { border-color: var(--amber); color: #fff; background: #2c2414; }
+.mx-slider-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mx-slider-cell input[type="range"] { flex: 1; min-width: 60px; }
+.mx-val {
+  width: 34px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  color: var(--text-1);
+  flex-shrink: 0;
+}
+.mx-aux-sel {
+  width: 100%;
+  font-size: 10px;
+  padding: 3px 5px;
+  color: var(--phosphor);
+}
+.ch-btn {
+  width: 100%;
+  height: 24px;
+  background: #080b0f;
+  border: 1px solid #2c3746;
+  border-radius: 2px;
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ch-btn:hover { border-color: #54647a; color: #fff; }
 .ch-btn.mute-on { background: rgba(244,63,94,0.25); border-color: var(--red); color: var(--red); }
 .ch-btn.solo-on { background: rgba(255,159,28,0.25); border-color: var(--amber); color: var(--amber-bright); }
 .ch-btn.edit-on { background: rgba(20,241,178,0.18); border-color: var(--phosphor); color: var(--phosphor); }
+
+/* PRESET GENERATOR VIEW */
+.gen-layout {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+}
+.gen-chip-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+.gen-chip-grid.moods {
+  grid-template-columns: repeat(3, 1fr);
+}
+.gen-chip {
+  background: #090d12;
+  border: 1px solid #2a3442;
+  border-radius: 2px;
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 6px 4px;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.08s;
+}
+.gen-chip:hover { border-color: #4f5e73; color: #fff; }
+.gen-chip.active {
+  background: rgba(255,159,28,0.18);
+  border-color: var(--amber);
+  color: var(--amber-bright);
+  box-shadow: inset 0 0 8px rgba(255,159,28,0.22);
+}
+.gen-chip.mood.active {
+  background: rgba(20,241,178,0.14);
+  border-color: var(--phosphor);
+  color: var(--phosphor);
+  box-shadow: inset 0 0 8px rgba(20,241,178,0.18);
+}
+.gen-oled-preview {
+  background: #030507;
+  border: 1px solid #293443;
+  border-radius: 4px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gen-patch-name {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--amber-bright);
+  text-shadow: 0 0 10px rgba(255,159,28,0.45);
+  letter-spacing: 0.05em;
+}
+.gen-meta-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 10px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-1);
+}
+.gen-meta-grid b { color: var(--phosphor); }
+.gen-history {
+  flex: 1;
+  min-height: 76px;
+  overflow-y: auto;
+  background: #05070a;
+  border: 1px solid #202936;
+}
+.gen-hist-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-bottom: 1px solid #161e28;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  cursor: pointer;
+}
+.gen-hist-row:hover { background: #141a23; }
+.gen-hist-row.current { background: rgba(255,159,28,0.14); color: var(--amber-bright); }
+.bus-ch-strip {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 6px;
+}
+.bus-ch-cell {
+  background: #090c11;
+  border: 1px solid #222b38;
+  padding: 5px 6px;
+  border-radius: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.bus-ch-cell label {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--amber);
+  font-weight: 700;
+}
+.bus-ch-cell select {
+  width: 100%;
+  font-size: 9px;
+  padding: 2px 3px;
+  color: var(--phosphor);
+}
 
 /* VOICE & FILTER PAGE */
 .voice-top-grid { display: grid; grid-template-columns: 1.25fr 1.35fr 0.95fr; gap: 10px; }
@@ -990,9 +1274,25 @@ select:focus, input:focus { border-color: var(--amber); }
 .modal-title { font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--amber-bright); }
 .modal-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
 .modal-list { border: 1px solid #222c38; background: #05070a; max-height: 290px; overflow-y: auto; }
-.modal-row { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; border-bottom: 1px solid #18202a; font-family: var(--font-mono); font-size: 11px; }
+.modal-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid #18202a; font-family: var(--font-mono); font-size: 11px; }
 .modal-row:hover { background: #141a22; }
+.modal-row-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+.modal-row-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 9px 14px; border-top: 1px solid #252f3d; background: #0b0e13; }
+.bank-bar { display: flex; flex-direction: column; gap: 7px; padding: 9px 10px; background: #0a0e13; border: 1px solid #252f3d; border-radius: 3px; }
+.bank-bar-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bank-bar-top select { flex: 1; min-width: 190px; font-family: var(--font-mono); font-size: 11px; color: var(--amber-bright); }
+.bank-inline-box { display: none; align-items: center; gap: 6px; padding-top: 6px; border-top: 1px solid #1d2632; }
+.bank-inline-box.open { display: flex; }
+.bank-inline-box input { flex: 1; }
+.e4b-sel-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-family: var(--font-mono); font-size: 10px; color: var(--text-1); }
+.e4b-merge-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px 11px; background: #0a0f14; border: 1px solid var(--phosphor-dim); border-radius: 3px; }
+.e4b-merge-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.e4b-merge-row select { flex: 1; min-width: 190px; font-family: var(--font-mono); font-size: 11px; color: var(--phosphor); }
+.e4b-merge-row input[type="text"] { flex: 1; min-width: 170px; }
+.zone-tag { font-size: 9px; padding: 1px 4px; border: 1px solid var(--phosphor-dim); color: var(--phosphor); }
+.hw-btn.danger { border-color: #7f2533; color: #f87171; }
+.hw-btn.danger:hover { background: rgba(244,63,94,0.16); border-color: var(--red); color: #fecaca; }
 
 #toast {
   position: fixed; bottom: 14px; right: 56px; background: #11161d; border: 1px solid var(--amber);
@@ -1000,9 +1300,405 @@ select:focus, input:focus { border-color: var(--amber); }
   display: none; z-index: 950; border-radius: 3px; box-shadow: 0 4px 16px rgba(0,0,0,0.8);
 }
 #toast.error { border-color: var(--red); color: var(--red); }
+
+/* ==================== SY.CORE Z-16 HARDWARE SPLASH SCREEN (RS-802 STYLE) ==================== */
+#splash-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: #06080b;
+  color: #f4f4f5;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow-y: auto;
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 0.34s cubic-bezier(0.16, 1, 0.3, 1), transform 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+}
+#splash-screen.open { display: flex; }
+#splash-screen.exiting {
+  opacity: 0;
+  transform: scale(1.015);
+  pointer-events: none;
+}
+.splash-bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: linear-gradient(135deg, #12151b 0%, #090b0f 52%, #050608 100%);
+}
+.splash-bg img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  opacity: 0.52;
+  transform: scale(1.02);
+}
+.splash-scrim-h {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(6,8,11,0.93) 0%, rgba(6,8,11,0.80) 52%, rgba(6,8,11,0.58) 100%);
+}
+.splash-scrim-v {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, rgba(6,8,11,0.95) 0%, rgba(6,8,11,0) 45%, rgba(6,8,11,0.75) 100%);
+}
+.splash-chassis {
+  position: relative;
+  z-index: 10;
+  width: 100%;
+  max-width: 1020px;
+  border-radius: 12px;
+  border: 1px solid rgba(82, 92, 108, 0.68);
+  background: rgba(11, 13, 18, 0.86);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.88);
+  overflow: hidden;
+}
+.splash-screw {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 32%, #4e5662, #1b1f26 68%, #0a0c0f 100%);
+  border: 1px solid #080a0d;
+  box-shadow: inset 0 1px 2px rgba(255,255,255,0.22), 0 1px 2px rgba(0,0,0,0.8);
+  opacity: 0.85;
+  pointer-events: none;
+}
+.splash-screw::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  background: #0d1015;
+  clip-path: polygon(25% 5%, 75% 5%, 100% 50%, 75% 95%, 25% 95%, 0% 50%);
+}
+.splash-screw.tl { top: 14px; left: 14px; }
+.splash-screw.tr { top: 14px; right: 14px; }
+.splash-screw.bl { bottom: 14px; left: 14px; }
+.splash-screw.br { bottom: 14px; right: 14px; }
+.splash-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 13px 42px;
+  border-bottom: 1px solid rgba(39, 46, 58, 0.9);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #9aa7b6;
+}
+.splash-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.splash-topbar-right b {
+  color: #dbe4ee;
+  font-weight: 500;
+}
+.splash-stage {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 38px;
+  padding: 36px 42px 40px;
+  align-items: center;
+}
+.splash-left {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.splash-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  color: #9aa7b6;
+  text-transform: uppercase;
+}
+.splash-title {
+  font-family: var(--font-logo);
+  font-size: clamp(2.4rem, 4.8vw, 4.1rem);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 0.95;
+  margin-top: 8px;
+}
+.splash-title .brand-w { color: #ffffff; }
+.splash-title .brand-a {
+  color: #ffab2e;
+  text-shadow: 0 0 28px rgba(255, 158, 0, 0.38);
+}
+.splash-desc {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.62;
+  color: #cbd5e1;
+  max-width: 520px;
+  margin-top: 12px;
+}
+.splash-specs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  padding: 16px 0;
+  border-top: 1px solid rgba(39, 46, 58, 0.9);
+  border-bottom: 1px solid rgba(39, 46, 58, 0.9);
+  font-family: var(--font-mono);
+}
+.splash-spec-k {
+  font-size: 10px;
+  color: #717e8f;
+  letter-spacing: 0.1em;
+}
+.splash-spec-v {
+  font-size: 12px;
+  font-weight: 600;
+  color: #f1f5f9;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.splash-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+  padding-top: 4px;
+}
+.splash-power-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 26px;
+  min-height: 44px;
+  border-radius: 7px;
+  border: none;
+  background: #f59e0b;
+  color: #090a0c;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  box-shadow: 0 0 28px rgba(245, 158, 11, 0.30);
+  transition: background 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
+}
+.splash-power-btn:hover {
+  background: #fbbf24;
+  box-shadow: 0 0 36px rgba(245, 158, 11, 0.48);
+}
+.splash-power-btn:active { transform: scale(0.99); }
+.splash-power-btn svg { width: 16px; height: 16px; stroke: currentColor; }
+.splash-enter-tag {
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.72;
+  padding-left: 8px;
+  border-left: 1px solid rgba(0,0,0,0.22);
+}
+.splash-skip-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #9aa7b6;
+  cursor: pointer;
+  user-select: none;
+}
+.splash-skip-lbl:hover { color: #e2e8f0; }
+.splash-skip-lbl input { width: 14px; height: 14px; accent-color: #f59e0b; cursor: pointer; }
+.splash-right {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.splash-bezel {
+  position: relative;
+  border-radius: 8px;
+  border: 1px solid #272f3d;
+  background: #040608;
+  box-shadow: inset 0 3px 14px rgba(0,0,0,0.95), 0 2px 10px rgba(0,0,0,0.6);
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  width: 100%;
+}
+.splash-bezel canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.splash-scanlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.48;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0,0,0,0) 0px,
+    rgba(0,0,0,0) 2px,
+    rgba(0,0,0,0.26) 3px
+  );
+}
+.splash-hud-top, .splash-hud-bot {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.splash-hud-top { top: 9px; color: rgba(255, 171, 46, 0.85); }
+.splash-hud-bot { bottom: 8px; color: #8c98a7; }
+.splash-cal {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-family: var(--font-mono);
+}
+.splash-cal-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+}
+.splash-cal-stage { color: #d4dce6; }
+.splash-cal-pct { color: #fbbf24; font-weight: 700; font-variant-numeric: tabular-nums; }
+.splash-cal-track {
+  height: 6px;
+  width: 100%;
+  border-radius: 3px;
+  background: #141922;
+  border: 1px solid #242d3a;
+  overflow: hidden;
+}
+.splash-cal-fill {
+  height: 100%;
+  width: 18%;
+  background: linear-gradient(90deg, #ff9f1c, #fbbf24);
+}
+.splash-cal-foot {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: #6b7888;
+}
+@media (max-width: 860px) {
+  .splash-stage { grid-template-columns: 1fr; padding: 24px 22px; gap: 24px; }
+  .splash-topbar { padding: 11px 22px; }
+}
 </style>
 </head>
 <body>
+<!-- SY.CORE Z-16 INTRO SPLASH SCREEN -->
+<div id="splash-screen" role="dialog" aria-modal="true" aria-label="SY.CORE Z-16 Hardware Z-Plane Sampler Welcome">
+  <div class="splash-bg">
+    <img id="splash-bg-img" src="./sycore-splash-backdrop.jpg" alt="SY.CORE Z-16 matte black brushed aluminum studio rack synthesizer faceplate" referrerpolicy="no-referrer" />
+    <div class="splash-scrim-h"></div>
+    <div class="splash-scrim-v"></div>
+  </div>
+
+  <div class="splash-chassis">
+    <div class="splash-screw tl" aria-hidden="true"></div>
+    <div class="splash-screw tr" aria-hidden="true"></div>
+    <div class="splash-screw bl" aria-hidden="true"></div>
+    <div class="splash-screw br" aria-hidden="true"></div>
+
+    <div class="splash-topbar">
+      <span>19&quot; 2U Studio Rack Z-Plane Sampler &amp; Synthesizer</span>
+      <div class="splash-topbar-right">
+        <span id="splash-runtime-lbl">Native Rust cpal / midir</span>
+        <span aria-hidden="true">&middot;</span>
+        <b>48 kHz / 32-bit DSP</b>
+      </div>
+    </div>
+
+    <div class="splash-stage">
+      <div class="splash-left">
+        <div>
+          <div class="splash-eyebrow">SY.CORE Audio Instruments</div>
+          <h1 class="splash-title">
+            <span class="brand-w">SY.CORE</span>
+            <span class="brand-a">Z-16</span>
+          </h1>
+          <p class="splash-desc">
+            A 16-channel multitimbral Z-Plane sampler and synthesizer with 128-voice polyphony,
+            16-slot cord-to-cord modulation matrix, E-MU .E4B / .SFZ bank management, and 8-bus multi-out audio routing.
+          </p>
+        </div>
+
+        <div class="splash-specs">
+          <div>
+            <div class="splash-spec-k">MULTITIMBRAL</div>
+            <div class="splash-spec-v">16 Ch &middot; 128 Voices</div>
+          </div>
+          <div>
+            <div class="splash-spec-k">ARCHITECTURE</div>
+            <div class="splash-spec-v">12-Pole Z-Plane Morph</div>
+          </div>
+          <div>
+            <div class="splash-spec-k">ROUTING &amp; BANKS</div>
+            <div class="splash-spec-v">8 Multi-Out &middot; E4B/SFZ</div>
+          </div>
+        </div>
+
+        <div class="splash-cta-row">
+          <button id="btn-splash-power" type="button" class="splash-power-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2v10" />
+              <path d="M18.4 6.6a9 9 0 1 1-12.77.04" />
+            </svg>
+            <span>POWER ON</span>
+            <span class="splash-enter-tag">ENTER</span>
+          </button>
+
+          <label class="splash-skip-lbl">
+            <input id="chk-splash-skip" type="checkbox" />
+            <span>Skip intro on startup</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="splash-right">
+        <div class="splash-bezel">
+          <canvas id="splash-canvas" aria-label="Live Z-Plane morphing phosphor scope preview"></canvas>
+          <div class="splash-scanlines"></div>
+          <div class="splash-hud-top">
+            <span>Z-PLANE MORPH SCOPE</span>
+            <span style="color:var(--phosphor);">12-POLE BIQUAD</span>
+          </div>
+          <div class="splash-hud-bot">
+            <span>FRAME A &rarr; FORMANT B</span>
+            <span>16-CH MULTI-OUT</span>
+          </div>
+        </div>
+
+        <div class="splash-cal">
+          <div class="splash-cal-head">
+            <span id="splash-cal-stage" class="splash-cal-stage">128-Voice Polyphonic Core</span>
+            <span id="splash-cal-pct" class="splash-cal-pct">18%</span>
+          </div>
+          <div class="splash-cal-track">
+            <div id="splash-cal-fill" class="splash-cal-fill"></div>
+          </div>
+          <div class="splash-cal-foot">
+            <span>Preset Banks &middot; .E4B Merge</span>
+            <span>MIDI A&ndash;P &middot; Cord Matrix</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="rack-shell">
   <!-- LEFT 19" RACK EAR -->
   <div class="rack-ear left">
@@ -1016,10 +1712,10 @@ select:focus, input:focus { border-color: var(--amber); }
     <header id="top-unit">
       <div class="top-screws-col"><div class="screw"></div><div class="screw"></div></div>
 
-      <div class="brand-lockup">
-        <div class="brand-logo">EMU-X3</div>
-        <div class="brand-sub">RUST Z-PLANE ENGINE</div>
-      </div>
+      <button id="btn-brand-splash" type="button" class="brand-lockup" title="SY.CORE Z-16 — Click to re-open Intro Splash Screen">
+        <div class="brand-logo">SY.CORE <span class="brand-model">Z-16</span></div>
+        <div class="brand-sub">16-CH Z-PLANE SAMPLER</div>
+      </button>
 
       <div class="ch-oled" title="Active MIDI Channel (1–16)">
         <span class="ch-oled-lbl">CH</span>
@@ -1066,13 +1762,20 @@ select:focus, input:focus { border-color: var(--amber); }
         <button class="nav-btn" data-page="mod">MODULATION MATRIX</button>
         <button class="nav-btn" data-page="routing">OUTPUT &amp; BUS MATRIX</button>
         <button class="nav-btn" data-page="keymap">KEYMAP &amp; ZONES</button>
+        <button class="nav-btn" data-page="gen">PRESET GEN</button>
         <button class="nav-btn" data-page="midi">MIDI SETTINGS</button>
         <button class="nav-btn" data-page="audio">AUDIO SETTINGS</button>
       </div>
       <div class="nav-right">
         <button id="btn-nav-e4b" class="hw-btn active" style="padding:4px 9px;">IMPORT .E4B</button>
         <button id="btn-nav-loadmulti" class="hw-btn" style="padding:4px 8px;">LOAD MULTI</button>
-        <div class="mini-tel">OUT <b id="rail-hw-ch">2CH</b> &nbsp;|&nbsp; VOX <b id="rail-voices">0/128</b> &nbsp;|&nbsp; CPU <b id="rail-cpu">0.0%</b></div>
+        <div class="mini-tel" aria-live="off">
+          <span class="tel-seg"><span>OUT</span><b id="rail-hw-ch">2CH</b></span>
+          <span class="tel-sep">|</span>
+          <span class="tel-seg"><span>VOX</span><b id="rail-voices">0/128</b></span>
+          <span class="tel-sep">|</span>
+          <span class="tel-seg"><span>CPU</span><b id="rail-cpu">0.0%</b></span>
+        </div>
       </div>
     </nav>
 
@@ -1096,6 +1799,7 @@ select:focus, input:focus { border-color: var(--amber); }
               <button id="btn-oled-open-loader" class="oled-title-btn" title="Click to browse Presets, .E4B Banks, .SFZ, or .WAV folders">
                 <div id="oled-preset-title" class="oled-title">01 Z-PLANE ACID LEAD</div>
                 <div class="oled-subline">
+                  <span>BANK: <b id="oled-bank">FACTORY BANK</b></span>
                   <span>BUS: <b id="oled-bus">OUT 1/2</b></span>
                   <span>MODE: <b id="oled-mode">SYNTH</b></span>
                   <span>MORPH: <b id="oled-morph">-55%</b></span>
@@ -1111,8 +1815,9 @@ select:focus, input:focus { border-color: var(--amber); }
               <div id="oled-category" class="oled-category">LEAD</div>
               <div class="oled-quick-actions">
                 <button id="btn-oled-audition" class="oled-chip-btn">AUDITION C3</button>
+                <button id="btn-oled-gen" class="oled-chip-btn" data-page="gen">PRESET GEN</button>
                 <button id="btn-oled-e4b" class="oled-chip-btn">IMPORT .E4B</button>
-                <button id="btn-oled-loader" class="oled-chip-btn">BROWSE PRESETS</button>
+                <button id="btn-oled-loader" class="oled-chip-btn">BANKS &amp; PRESETS</button>
               </div>
             </div>
           </div>
@@ -1193,16 +1898,30 @@ select:focus, input:focus { border-color: var(--amber); }
         </div>
       </section>
 
-      <!-- ==================== VIEW 2: PART MIXER (16 CHANNELS) ==================== -->
+      <!-- ==================== VIEW 2: PART MIXER (16-ROW MIDI CH TABLE) ==================== -->
       <section id="view-mixer" class="page-view">
         <div class="panel-head">
           <span class="panel-title">16-CHANNEL MULTITIMBRAL PART MIXER (CH 01 – CH 16)</span>
           <div style="display:flex;gap:6px;">
+            <button id="btn-mx-gen-multi" class="hw-btn active" style="padding:3px 9px;" data-page="gen">PRESET GENERATOR</button>
             <button id="btn-mx-save-multi" class="hw-btn phosphor" style="padding:3px 9px;">SAVE MULTI</button>
             <button id="btn-mx-back" class="hw-btn" data-page="main" style="padding:3px 9px;">BACK TO MAIN PANEL</button>
           </div>
         </div>
-        <div id="mixer-rack"></div>
+        <div id="mixer-table-shell">
+          <div class="mx-header mx-grid-cols">
+            <span>MIDI CH</span>
+            <span style="text-align:center;">MUTE</span>
+            <span style="text-align:center;">SOLO</span>
+            <span>PRESET NAME</span>
+            <span style="text-align:center;">OPEN</span>
+            <span>VOLUME</span>
+            <span>PAN</span>
+            <span>AUX</span>
+            <span style="text-align:center;">EDIT</span>
+          </div>
+          <div id="mixer-rack"></div>
+        </div>
       </section>
 
       <!-- ==================== VIEW 3: VOICE & FILTER ==================== -->
@@ -1347,6 +2066,14 @@ select:focus, input:focus { border-color: var(--amber); }
             </div>
           </div>
         </div>
+
+        <div class="panel-box">
+          <div class="panel-head">
+            <span class="panel-title">PER-CHANNEL MULTI-OUT BUS ASSIGNMENT (CH 01 – CH 16)</span>
+            <span class="mono" style="font-size:9px;color:var(--text-1);">Route any MIDI channel to Stereo Bus 1/2..15/16 or dedicated Mono Out 1..8</span>
+          </div>
+          <div id="bus-ch-strip" class="bus-ch-strip"></div>
+        </div>
       </section>
 
       <!-- ==================== VIEW 6: KEYMAP & ZONES ==================== -->
@@ -1487,17 +2214,17 @@ select:focus, input:focus { border-color: var(--amber); }
           <div class="panel-box">
             <div class="panel-head"><span class="panel-title">REAL-TIME ENGINE DIAGNOSTICS &amp; BANK STORAGE</span></div>
             <div class="param-grid-3">
-              <div class="panel-box" style="background:#06080b;">
+              <div class="panel-box" style="background:#06080b;min-width:0;">
                 <span class="silk-lbl">DSP CPU LOAD</span>
-                <div id="diag-cpu" class="mono" style="font-size:24px;color:var(--phosphor);font-weight:700;">0.0%</div>
+                <div id="diag-cpu" class="mono diag-readout" style="color:var(--phosphor);">0.0%</div>
               </div>
-              <div class="panel-box" style="background:#06080b;">
+              <div class="panel-box" style="background:#06080b;min-width:0;">
                 <span class="silk-lbl">ACTIVE VOICES</span>
-                <div id="diag-voices" class="mono" style="font-size:24px;color:var(--amber-bright);font-weight:700;">0 / 128</div>
+                <div id="diag-voices" class="mono diag-readout" style="color:var(--amber-bright);">0 / 128</div>
               </div>
-              <div class="panel-box" style="background:#06080b;">
+              <div class="panel-box" style="background:#06080b;min-width:0;">
                 <span class="silk-lbl">PHYSICAL OUTPUTS</span>
-                <div id="diag-ch" class="mono" style="font-size:24px;color:var(--cyan);font-weight:700;">2 CH</div>
+                <div id="diag-ch" class="mono diag-readout" style="color:var(--cyan);">2 CH</div>
               </div>
             </div>
             <div style="display:flex;gap:8px;margin-top:8px;">
@@ -1505,6 +2232,113 @@ select:focus, input:focus { border-color: var(--amber); }
               <button id="btn-audio-savemulti" class="hw-btn phosphor">SAVE MULTI-SETUP (.JSON)</button>
               <button id="btn-audio-savepreset" class="hw-btn">SAVE CURRENT CH PRESET</button>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 9: PARAMETRIC PRESET GENERATOR ==================== -->
+      <section id="view-gen" class="page-view">
+        <div class="gen-layout">
+          <!-- LEFT: CATEGORY, MOOD, EVOLVING & Z-PLANE DNA -->
+          <div class="panel-box" style="justify-content:space-between;">
+            <div class="panel-head">
+              <span class="panel-title">Z-PLANE PRESET GENERATOR — TARGET: <span id="gen-target-ch" style="color:var(--phosphor);">CH 01</span></span>
+              <button id="btn-gen-surprise" class="hw-btn" style="padding:2px 8px;">RANDOMIZE DNA</button>
+            </div>
+
+            <div class="param-row">
+              <div class="param-label"><span>CATEGORY</span><b id="gen-cat-lbl">PAD</b></div>
+              <div id="gen-cat-grid" class="gen-chip-grid"></div>
+            </div>
+
+            <div class="param-row">
+              <div class="param-label"><span>MOOD / CHARACTER</span><b id="gen-mood-lbl">ETHEREAL</b></div>
+              <div id="gen-mood-grid" class="gen-chip-grid moods"></div>
+            </div>
+
+            <div class="param-grid-2">
+              <div class="param-row">
+                <div class="param-label"><span>Z-PLANE MORPH FOCUS</span></div>
+                <select id="sel-gen-zplane">
+                  <option value="auto">Auto (Category + Mood)</option>
+                  <option value="analog">Analog LP24 &rarr; Peak Tilt</option>
+                  <option value="formant">Vocal Formant Morph (Ah/Ee/Oo)</option>
+                  <option value="acid">Acid Resonant &rarr; Phaser Notch</option>
+                  <option value="metallic">Metallic Comb &rarr; Bandpass</option>
+                  <option value="air">HP24 Air &rarr; Classic LP12</option>
+                </select>
+              </div>
+              <div class="param-row">
+                <div class="param-label"><span>EVOLVING / MOVEMENT</span><b id="val-gen-evolving">72%</b></div>
+                <input id="rng-gen-evolving" class="param-slider phosphor" type="range" min="0" max="1" step="0.01" value="0.72" />
+              </div>
+            </div>
+
+            <div class="param-grid-2">
+              <div class="param-row">
+                <div class="param-label"><span>BRIGHTNESS / CUTOFF</span><b id="val-gen-bright">55%</b></div>
+                <input id="rng-gen-bright" class="param-slider cyan" type="range" min="0" max="1" step="0.01" value="0.55" />
+              </div>
+              <div class="param-row">
+                <div class="param-label"><span>RESONANCE &amp; DRIVE</span><b id="val-gen-grit">45%</b></div>
+                <input id="rng-gen-grit" class="param-slider" type="range" min="0" max="1" step="0.01" value="0.45" />
+              </div>
+              <div class="param-row">
+                <div class="param-label"><span>HARMONIC DENSITY / FM</span><b id="val-gen-density">60%</b></div>
+                <input id="rng-gen-density" class="param-slider cyan" type="range" min="0" max="1" step="0.01" value="0.60" />
+              </div>
+              <div class="param-row">
+                <div class="param-label"><span>ENVELOPE LENGTH</span><b id="val-gen-envlen">65%</b></div>
+                <input id="rng-gen-envlen" class="param-slider phosphor" type="range" min="0" max="1" step="0.01" value="0.65" />
+              </div>
+            </div>
+
+            <div style="display:flex;flex-wrap:wrap;gap:12px;padding-top:4px;border-top:1px solid #1d2530;">
+              <label class="mono" style="font-size:10px;display:flex;align-items:center;gap:5px;cursor:pointer;">
+                <input id="chk-gen-keep-samples" type="checkbox" />
+                <span>KEEP LOADED SAMPLES</span>
+              </label>
+              <label class="mono" style="font-size:10px;display:flex;align-items:center;gap:5px;cursor:pointer;">
+                <input id="chk-gen-cords" type="checkbox" checked />
+                <span>AUTO MIDI A–H + CORD-TO-CORD</span>
+              </label>
+              <label class="mono" style="font-size:10px;display:flex;align-items:center;gap:5px;cursor:pointer;">
+                <input id="chk-gen-audition" type="checkbox" checked />
+                <span>AUTO-AUDITION</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- RIGHT: GENERATED PATCH PREVIEW, GRAPH, CORDS & HISTORY -->
+          <div class="panel-box" style="min-height:0;">
+            <div class="panel-head">
+              <span class="panel-title">GENERATED PATCH PREVIEW &amp; HISTORY</span>
+              <button id="btn-gen-open-main" class="hw-btn" data-page="main" style="padding:2px 8px;">OPEN MAIN PANEL</button>
+            </div>
+
+            <div class="gen-oled-preview">
+              <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
+                <div id="gen-patch-name" class="gen-patch-name">READY TO GENERATE</div>
+                <span id="gen-patch-tag" class="mono" style="font-size:10px;color:var(--amber);">PAD · ETHEREAL</span>
+              </div>
+              <div class="gen-meta-grid">
+                <span>OSC: <b id="gen-meta-osc">—</b></span>
+                <span>Z-PLANE: <b id="gen-meta-flt">—</b></span>
+                <span>ENV1 (AMP): <b id="gen-meta-env">—</b></span>
+                <span>MOD CORDS: <b id="gen-meta-mod">—</b></span>
+              </div>
+              <canvas id="gen-filter-canvas" width="460" height="106" style="width:100%;height:106px;background:#020406;border:1px solid #232d3a;border-radius:3px;display:block;"></canvas>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:6px;">
+              <button id="btn-gen-create" class="hw-btn active" style="padding:8px 6px;">GENERATE PATCH</button>
+              <button id="btn-gen-mutate" class="hw-btn phosphor" style="padding:8px 6px;">MUTATE &plusmn;18%</button>
+              <button id="btn-gen-audition" class="hw-btn" style="padding:8px 6px;">AUDITION</button>
+              <button id="btn-gen-save" class="hw-btn" style="padding:8px 6px;">SAVE JSON</button>
+            </div>
+
+            <div class="param-label" style="margin-top:2px;"><span>RECENT GENERATED PATCHES (CLICK TO RECALL)</span><b id="gen-hist-count">0</b></div>
+            <div id="gen-history" class="gen-history"></div>
           </div>
         </div>
       </section>
@@ -1518,36 +2352,87 @@ select:focus, input:focus { border-color: var(--amber); }
   </div>
 </div>
 
-<!-- MODAL: PRESET / IMPORTER -->
+<!-- MODAL: BANK & PRESET MANAGER / IMPORTER -->
 <div id="modal-loader" class="modal-backdrop">
-  <div class="modal-card">
+  <div class="modal-card" style="width:720px;">
     <div class="modal-head">
-      <span id="modal-loader-title" class="modal-title">LOAD PRESET / SAMPLE INTO CH 01</span>
+      <span id="modal-loader-title" class="modal-title">BANK &amp; PRESET MANAGER — CH 01</span>
       <button id="btn-close-loader" class="hw-btn" style="padding:3px 9px;">CLOSE</button>
     </div>
     <div class="modal-body">
-      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;">
+      <div class="bank-bar">
+        <div class="silk-lbl" style="text-align:left;">ACTIVE PRESET BANK (MIDI PROGRAM CHANGE MAP)</div>
+        <div class="bank-bar-top">
+          <select id="sel-active-bank"></select>
+          <button id="btn-bank-new" class="hw-btn phosphor">+ NEW BANK</button>
+          <button id="btn-bank-import" class="hw-btn">IMPORT BANK</button>
+          <button id="btn-bank-merge-json" class="hw-btn">MERGE .JSON</button>
+          <button id="btn-bank-export" class="hw-btn active">EXPORT BANK</button>
+          <button id="btn-bank-delete" class="hw-btn danger">DEL BANK</button>
+        </div>
+        <div id="bank-new-bar" class="bank-inline-box">
+          <input id="inp-new-bank-name" type="text" placeholder="Enter new bank name (e.g. Vintage E4B Pads)..." />
+          <button id="btn-bank-new-ok" class="hw-btn phosphor">CREATE</button>
+          <button id="btn-bank-new-cancel" class="hw-btn">CANCEL</button>
+        </div>
+        <div id="bank-del-confirm-bar" class="bank-inline-box">
+          <span id="lbl-bank-del-confirm" class="mono" style="font-size:10px;color:#fca5a5;flex:1;">Delete selected bank?</span>
+          <button id="btn-bank-del-ok" class="hw-btn danger">CONFIRM DELETE</button>
+          <button id="btn-bank-del-cancel" class="hw-btn">CANCEL</button>
+        </div>
+        <label class="mono" style="font-size:10px;display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text-1);">
+          <input id="chk-bank-collect" type="checkbox" checked />
+          <span>COLLECT / EXTRACT WAV SAMPLES INTO PORTABLE SUBFOLDER ON BANK EXPORT &amp; IMPORT</span>
+        </label>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;">
         <button id="btn-ml-e4b" class="hw-btn active">IMPORT .E4B</button>
         <button id="btn-ml-sfz" class="hw-btn phosphor">IMPORT .SFZ</button>
         <button id="btn-ml-wavdir" class="hw-btn phosphor">WAV FOLDER</button>
         <button id="btn-ml-json" class="hw-btn">LOAD .JSON</button>
+        <button id="btn-ml-save-to-bank" class="hw-btn phosphor">SAVE CH &rarr; BANK</button>
       </div>
-      <div class="silk-lbl" style="text-align:left;margin-top:4px;">FACTORY &amp; SAVED PRESETS (MIDI PROGRAM CHANGE MAP)</div>
-      <div id="modal-preset-list" class="modal-list"></div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <div id="lbl-bank-presets-head" class="silk-lbl" style="text-align:left;">PRESETS IN ACTIVE BANK</div>
+        <span id="lbl-bank-preset-count" class="mono" style="font-size:10px;color:var(--phosphor);">0 PRESETS</span>
+      </div>
+      <div id="modal-preset-list" class="modal-list" style="max-height:260px;"></div>
     </div>
   </div>
 </div>
 
 <!-- MODAL: E-MU .E4B BANK BROWSER -->
 <div id="modal-e4b" class="modal-backdrop">
-  <div class="modal-card" style="width:640px;">
+  <div class="modal-card" style="width:720px;">
     <div class="modal-head">
       <span id="modal-e4b-title" class="modal-title">E-MU .E4B BANK BROWSER</span>
       <button id="btn-close-e4b" class="hw-btn" style="padding:3px 9px;">CLOSE</button>
     </div>
     <div class="modal-body">
       <div id="modal-e4b-meta" class="mono" style="font-size:10px;color:var(--phosphor);">—</div>
-      <div id="modal-e4b-list" class="modal-list"></div>
+      <div class="e4b-sel-toolbar">
+        <div style="display:flex;gap:6px;">
+          <button id="btn-e4b-sel-all" class="hw-btn" style="padding:3px 8px;">SELECT ALL</button>
+          <button id="btn-e4b-sel-none" class="hw-btn" style="padding:3px 8px;">SELECT NONE</button>
+        </div>
+        <span id="e4b-sel-count" style="color:var(--amber-bright);">0 / 0 SELECTED</span>
+      </div>
+      <div id="modal-e4b-list" class="modal-list" style="max-height:230px;"></div>
+
+      <div class="e4b-merge-panel">
+        <div class="silk-lbl" style="text-align:left;color:var(--phosphor);">MERGE TO BANK (SAVE SELECTED .E4B PRESETS INTO A SY.CORE Z-16 BANK)</div>
+        <div class="e4b-merge-row">
+          <select id="sel-e4b-merge-bank"></select>
+          <input id="inp-e4b-new-bank" type="text" placeholder="New bank name..." style="display:none;" />
+          <button id="btn-e4b-merge-bank" class="hw-btn phosphor">MERGE TO BANK</button>
+        </div>
+        <label class="mono" style="font-size:10px;display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text-1);">
+          <input id="chk-e4b-collect" type="checkbox" checked />
+          <span>EXTRACT EMBEDDED .E4B PCM SAMPLES AS WAV INTO BANK SAMPLE FOLDER</span>
+        </label>
+      </div>
     </div>
     <div class="modal-foot">
       <button id="btn-e4b-load-multi" class="hw-btn active">LOAD PRESETS TO MULTI (CH 01–16)</button>
@@ -1556,20 +2441,25 @@ select:focus, input:focus { border-color: var(--amber); }
   </div>
 </div>
 
-<!-- MODAL: SAVE PRESET / MULTI -->
+<!-- MODAL: SAVE PRESET / BANK / MULTI -->
 <div id="modal-save" class="modal-backdrop">
-  <div class="modal-card" style="width:450px;">
+  <div class="modal-card" style="width:490px;">
     <div class="modal-head">
-      <span id="modal-save-title" class="modal-title">SAVE PRESET / MULTI-SETUP</span>
+      <span id="modal-save-title" class="modal-title">SAVE PRESET / BANK / MULTI-SETUP</span>
       <button id="btn-close-save" class="hw-btn" style="padding:3px 9px;">CLOSE</button>
     </div>
     <div class="modal-body">
       <div style="display:flex;gap:6px;">
-        <button id="btn-save-mode-preset" class="hw-btn active" style="flex:1;">CHANNEL PRESET</button>
-        <button id="btn-save-mode-multi" class="hw-btn" style="flex:1;">16-CH MULTI-SETUP</button>
+        <button id="btn-save-mode-bank" class="hw-btn active" style="flex:1;">SAVE TO BANK</button>
+        <button id="btn-save-mode-preset" class="hw-btn" style="flex:1;">EXPORT .JSON</button>
+        <button id="btn-save-mode-multi" class="hw-btn" style="flex:1;">16-CH MULTI</button>
+      </div>
+      <div id="save-bank-row" class="param-row">
+        <div class="param-label"><span>TARGET BANK</span></div>
+        <select id="sel-save-bank"></select>
       </div>
       <div class="param-row">
-        <div class="param-label"><span>FILE / PRESET NAME</span></div>
+        <div class="param-label"><span>PRESET / FILE NAME</span></div>
         <input id="inp-save-name" type="text" value="Z-Plane Acid Lead" />
       </div>
       <label class="mono" style="font-size:10px;display:flex;align-items:center;gap:6px;cursor:pointer;">
@@ -1579,12 +2469,13 @@ select:focus, input:focus { border-color: var(--amber); }
     </div>
     <div class="modal-foot">
       <button id="btn-save-cancel" class="hw-btn">CANCEL</button>
-      <button id="btn-save-confirm" class="hw-btn phosphor">SAVE JSON</button>
+      <button id="btn-save-confirm" class="hw-btn phosphor">SAVE TO BANK</button>
     </div>
   </div>
 </div>
 
 <input id="browser-e4b-input" type="file" accept=".e4b,.E4B" style="display:none;" />
+<input id="browser-bank-input" type="file" accept=".json" style="display:none;" />
 <div id="toast"></div>
 
 <script>
@@ -1685,8 +2576,10 @@ select:focus, input:focus { border-color: var(--amber); }
   let learnArmed = null;
   let droneActive = false;
   let loaderTargetCh = 0;
-  let saveMode = 'preset';
+  let saveMode = 'bank';
   let browserE4bBank = null;
+  let browserBankImportMergeTarget = null;
+  let previewBanks = {};
   let activePresetIdx = Array(16).fill(0);
 
   // ==================== WEB AUDIO FALLBACK PREVIEW ====================
@@ -1849,6 +2742,15 @@ select:focus, input:focus { border-color: var(--amber); }
         mix: { output_bus: i < 2 ? 'Stereo1_2' : i === 2 ? 'Stereo3_4' : i === 3 ? 'Stereo5_6' : 'Stereo1_2', level: 0.85, pan: 0, transpose: 0, fine_tune: 0, mute: false, solo: false, aux_a_send: 0.15, aux_b_send: 0.2 },
       };
     });
+    const factoryBankId = '00_Factory_Bank';
+    previewBanks = {
+      [factoryBankId]: {
+        id: factoryBankId,
+        name: 'Factory Bank',
+        is_factory: true,
+        presets: factory.map((p) => JSON.parse(JSON.stringify(p))),
+      },
+    };
     return {
       channels,
       bus_config: {
@@ -1859,11 +2761,71 @@ select:focus, input:focus { border-color: var(--amber); }
         aux_a_return_bus: 0, aux_a_level: 0.72, aux_a_time_ms: 340, aux_a_feedback: 0.36, aux_a_chorus_depth: 0.32,
         aux_b_return_bus: 0, aux_b_level: 0.78, aux_b_size: 0.74, aux_b_damp: 0.36,
       },
-      presets: factory.map((p, idx) => ({ index: idx, name: p.name, category: p.category, file_path: `factory://${idx}`, is_factory: true })),
+      banks: [{ id: factoryBankId, name: 'Factory Bank', preset_count: factory.length, file_path: 'memory://00_Factory_Bank.x3bank.json', is_factory: true }],
+      active_bank_id: factoryBankId,
+      presets: factory.map((p, idx) => ({ index: idx, name: p.name, category: p.category, file_path: `bank://${factoryBankId}/${idx}`, is_factory: true, zone_count: p.zones.length })),
       macro_ccs: Array.from({ length: 16 }, (_, i) => 20 + i),
       macro_values: [0.35, 0.55, 0.25, 0.4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       bpm: 120,
     };
+  }
+
+  function syncPreviewBanksToRackState(activeId) {
+    if (activeId && previewBanks[activeId]) rackState.active_bank_id = activeId;
+    if (!previewBanks[rackState.active_bank_id]) rackState.active_bank_id = Object.keys(previewBanks)[0] || '00_Factory_Bank';
+    const bankList = Object.values(previewBanks).sort((a, b) => {
+      if (a.is_factory !== b.is_factory) return a.is_factory ? -1 : 1;
+      return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+    });
+    rackState.banks = bankList.map((b) => ({
+      id: b.id,
+      name: b.name,
+      preset_count: b.presets.length,
+      file_path: `memory://${b.id}.x3bank.json`,
+      is_factory: Boolean(b.is_factory),
+    }));
+    const active = previewBanks[rackState.active_bank_id];
+    rackState.presets = active
+      ? active.presets.map((p, idx) => ({
+          index: idx,
+          name: p.name,
+          category: p.category || 'User',
+          file_path: `bank://${active.id}/${idx}`,
+          is_factory: Boolean(active.is_factory),
+          zone_count: Array.isArray(p.zones) ? p.zones.length : 0,
+        }))
+      : [];
+  }
+
+  function sanitizePreviewBankId(name) {
+    const base = (name || 'User_Bank').trim().replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'User_Bank';
+    if (!previewBanks[base]) return base;
+    let n = 2;
+    while (previewBanks[`${base}_${n}`]) n += 1;
+    return `${base}_${n}`;
+  }
+
+  function appendProgramsToPreviewBank(bankId, programs) {
+    const bank = previewBanks[bankId];
+    if (!bank) return 0;
+    const existing = new Set(bank.presets.map((p) => (p.name || '').toLowerCase()));
+    let added = 0;
+    for (const raw of programs) {
+      const prog = JSON.parse(JSON.stringify(raw));
+      const baseName = (prog.name || 'Untitled Preset').trim() || 'Untitled Preset';
+      let finalName = baseName;
+      let suffix = 2;
+      while (existing.has(finalName.toLowerCase())) {
+        finalName = `${baseName} (${suffix})`;
+        suffix += 1;
+      }
+      prog.name = finalName;
+      existing.add(finalName.toLowerCase());
+      bank.presets.push(prog);
+      added += 1;
+    }
+    syncPreviewBanksToRackState(bankId);
+    return added;
   }
 
   // ==================== PAGE SWITCHING ====================
@@ -1879,6 +2841,7 @@ select:focus, input:focus { border-color: var(--amber); }
     if (pageId === 'keymap') renderKeymapAndZones();
     if (pageId === 'routing') renderBusMatrix();
     if (pageId === 'midi') renderMidiMacroCards();
+    if (pageId === 'gen') syncGenView();
   }
 
   // ==================== BUILD OLED METERS & 8 ROTARY KNOBS ====================
@@ -2057,6 +3020,9 @@ select:focus, input:focus { border-color: var(--amber); }
     const pNum = String((activePresetIdx[selectedCh] || 0) + 1).padStart(2, '0');
     document.getElementById('oled-preset-title').textContent = `${pNum} ${p.name.toUpperCase()}`;
     document.getElementById('oled-category').textContent = p.category || 'SYNTH';
+    const activeBank = (rackState.banks || []).find((b) => b.id === rackState.active_bank_id);
+    const oledBank = document.getElementById('oled-bank');
+    if (oledBank) oledBank.textContent = (activeBank ? activeBank.name : 'FACTORY BANK').toUpperCase();
     const busLbl = (OUTPUT_BUSES.find((b) => b[0] === ch.mix.output_bus) || [ch.mix.output_bus, ch.mix.output_bus])[1];
     document.getElementById('oled-bus').textContent = busLbl;
     document.getElementById('oled-mode').textContent = p.synth.use_samples ? `SAMPLE (${p.zones.length}Z)` : `SYNTH · ${p.synth.waveform.toUpperCase()}`;
@@ -2250,79 +3216,130 @@ select:focus, input:focus { border-color: var(--amber); }
     }
   }
 
-  // ==================== RENDER PART MIXER ====================
+  // ==================== RENDER PART MIXER (16-ROW TABLE) ====================
+  const AUX_COMBO_PRESETS = [
+    { id: 'dry', label: 'DRY (0% / 0%)', a: 0.0, b: 0.0 },
+    { id: 'a_light', label: 'AUX A 25% (Delay)', a: 0.25, b: 0.0 },
+    { id: 'a_med', label: 'AUX A 55% (Delay)', a: 0.55, b: 0.0 },
+    { id: 'a_wet', label: 'AUX A 85% (Delay)', a: 0.85, b: 0.0 },
+    { id: 'b_light', label: 'AUX B 25% (Reverb)', a: 0.0, b: 0.25 },
+    { id: 'b_med', label: 'AUX B 55% (Reverb)', a: 0.0, b: 0.55 },
+    { id: 'b_wet', label: 'AUX B 85% (Reverb)', a: 0.0, b: 0.85 },
+    { id: 'ab_light', label: 'A+B Light (20/25%)', a: 0.20, b: 0.25 },
+    { id: 'ab_studio', label: 'A+B Studio (40/50%)', a: 0.40, b: 0.50 },
+    { id: 'ab_lush', label: 'A+B Lush (65/75%)', a: 0.65, b: 0.75 },
+    { id: 'ab_max', label: 'A+B Hall (85/95%)', a: 0.85, b: 0.95 },
+  ];
+
+  function matchAuxPresetId(a, b) {
+    let bestId = 'custom';
+    let bestDist = 0.09;
+    for (const p of AUX_COMBO_PRESETS) {
+      const d = Math.hypot((a || 0) - p.a, (b || 0) - p.b);
+      if (d < bestDist) {
+        bestDist = d;
+        bestId = p.id;
+      }
+    }
+    return bestId;
+  }
+
   function renderMixerRack() {
     const rack = document.getElementById('mixer-rack');
     if (!rack || !rackState) return;
     rack.innerHTML = '';
-    const busOptions = OUTPUT_BUSES.map(([k, l]) => `<option value="${k}">${l}</option>`).join('');
 
     rackState.channels.forEach((ch, idx) => {
-      const el = document.createElement('div');
-      el.className = `ch-strip${idx === selectedCh ? ' selected' : ''}`;
-      el.id = `ch-strip-${idx}`;
+      const row = document.createElement('div');
+      row.className = `mx-row mx-grid-cols${idx === selectedCh ? ' selected' : ''}`;
+      row.id = `ch-strip-${idx}`;
+
       const panTxt = Math.abs(ch.mix.pan) < 0.03 ? 'C' : ch.mix.pan < 0 ? `L${Math.round(-ch.mix.pan * 50)}` : `R${Math.round(ch.mix.pan * 50)}`;
+      const matchedAux = matchAuxPresetId(ch.mix.aux_a_send, ch.mix.aux_b_send);
+      const auxOpts = [
+        ...(matchedAux === 'custom'
+          ? [`<option value="custom" selected>Custom (A:${Math.round(ch.mix.aux_a_send * 100)} B:${Math.round(ch.mix.aux_b_send * 100)})</option>`]
+          : []),
+        ...AUX_COMBO_PRESETS.map((p) => `<option value="${p.id}"${matchedAux === p.id ? ' selected' : ''}>${p.label}</option>`),
+      ].join('');
 
-      el.innerHTML = `
-        <div class="ch-head">
-          <span class="ch-num">CH ${String(idx + 1).padStart(2, '0')}</span>
-          <span id="ch-act-${idx}" class="ch-act"></span>
-        </div>
-        <button id="ch-prog-${idx}" class="ch-preset-btn" title="${ch.program.name}">${ch.program.name}</button>
-        <select id="ch-bus-${idx}" class="ch-bus-sel">${busOptions}</select>
-        <div class="ch-fader-row">
-          <div class="ch-fader-col">
-            <div class="ch-mini-lbl"><span>LVL</span><span id="ch-lvl-v-${idx}">${Math.round(ch.mix.level * 100)}%</span></div>
-            <input id="ch-lvl-${idx}" class="param-slider phosphor" type="range" min="0" max="1.4" step="0.01" value="${ch.mix.level}" />
-            <div class="ch-mini-lbl"><span>PAN</span><span id="ch-pan-v-${idx}">${panTxt}</span></div>
-            <input id="ch-pan-${idx}" class="param-slider cyan" type="range" min="-1" max="1" step="0.02" value="${ch.mix.pan}" />
-            <div class="ch-mini-lbl"><span>TUNE</span><span id="ch-tun-v-${idx}">${ch.mix.transpose > 0 ? '+' : ''}${ch.mix.transpose}</span></div>
-            <input id="ch-tun-${idx}" class="param-slider" type="range" min="-24" max="24" step="1" value="${ch.mix.transpose}" />
-            <div class="ch-mini-lbl"><span>AUX A/B</span><span>${Math.round(ch.mix.aux_a_send * 100)}/${Math.round(ch.mix.aux_b_send * 100)}</span></div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px;">
-              <input id="ch-fxa-${idx}" class="param-slider cyan" type="range" min="0" max="1" step="0.02" value="${ch.mix.aux_a_send}" />
-              <input id="ch-fxb-${idx}" class="param-slider" type="range" min="0" max="1" step="0.02" value="${ch.mix.aux_b_send}" />
-            </div>
+      row.innerHTML = `
+        <div class="mx-ch-cell">
+          <div class="mx-ch-top">
+            <span class="ch-num">CH ${String(idx + 1).padStart(2, '0')}</span>
+            <span id="ch-act-${idx}" class="ch-act"></span>
           </div>
-          <div class="ch-meter"><div id="ch-meter-${idx}" class="ch-meter-fill"></div></div>
+          <div class="mx-meter-track"><div id="ch-meter-${idx}" class="mx-meter-fill"></div></div>
         </div>
-        <div class="ch-btn-row">
-          <button id="ch-m-${idx}" class="ch-btn${ch.mix.mute ? ' mute-on' : ''}">M</button>
-          <button id="ch-s-${idx}" class="ch-btn${ch.mix.solo ? ' solo-on' : ''}">S</button>
-          <button id="ch-e-${idx}" class="ch-btn${idx === selectedCh ? ' edit-on' : ''}">EDIT</button>
+        <button id="ch-m-${idx}" class="ch-btn${ch.mix.mute ? ' mute-on' : ''}" title="Mute MIDI CH ${idx + 1}">M</button>
+        <button id="ch-s-${idx}" class="ch-btn${ch.mix.solo ? ' solo-on' : ''}" title="Solo MIDI CH ${idx + 1}">S</button>
+        <div id="ch-prog-${idx}" class="mx-preset-cell" title="${ch.program.name} — Click to select channel">
+          <span class="mx-preset-name">${ch.program.name}</span>
+          <span class="mx-preset-cat">${ch.program.category || 'SYNTH'}</span>
         </div>
+        <button id="ch-open-${idx}" class="mx-open-btn" title="Open Preset / Import .E4B / .SFZ / .WAV into CH ${idx + 1}">^</button>
+        <div class="mx-slider-cell">
+          <input id="ch-lvl-${idx}" class="param-slider phosphor" type="range" min="0" max="1.4" step="0.01" value="${ch.mix.level}" />
+          <span id="ch-lvl-v-${idx}" class="mx-val">${Math.round(ch.mix.level * 100)}%</span>
+        </div>
+        <div class="mx-slider-cell">
+          <input id="ch-pan-${idx}" class="param-slider cyan" type="range" min="-1" max="1" step="0.02" value="${ch.mix.pan}" title="Double-click to center Pan" />
+          <span id="ch-pan-v-${idx}" class="mx-val">${panTxt}</span>
+        </div>
+        <select id="ch-aux-${idx}" class="mx-aux-sel" title="Aux FX A (Chorus/Delay) &amp; Aux FX B (Reverb) Send Preset">${auxOpts}</select>
+        <button id="ch-e-${idx}" class="ch-btn${idx === selectedCh ? ' edit-on' : ''}" title="Edit CH ${idx + 1} in Main Panel">EDIT</button>
       `;
-      rack.appendChild(el);
+      rack.appendChild(row);
 
-      const busSel = el.querySelector(`#ch-bus-${idx}`);
-      busSel.value = ch.mix.output_bus;
       const pushMix = () => {
         if (IS_TAURI) invoke('channel_set_mix', { channel: idx, mix: ch.mix });
         if (idx === selectedCh) syncMainPanel();
       };
-      el.querySelector(`#ch-prog-${idx}`).addEventListener('click', () => openLoaderModal(idx));
-      busSel.addEventListener('change', () => { ch.mix.output_bus = busSel.value; pushMix(); });
-      el.querySelector(`#ch-lvl-${idx}`).addEventListener('input', (e) => {
+
+      row.querySelector(`#ch-m-${idx}`).addEventListener('click', (e) => {
+        ch.mix.mute = !ch.mix.mute;
+        e.currentTarget.classList.toggle('mute-on', ch.mix.mute);
+        pushMix();
+      });
+      row.querySelector(`#ch-s-${idx}`).addEventListener('click', (e) => {
+        ch.mix.solo = !ch.mix.solo;
+        e.currentTarget.classList.toggle('solo-on', ch.mix.solo);
+        pushMix();
+      });
+      row.querySelector(`#ch-prog-${idx}`).addEventListener('click', () => {
+        selectChannel(idx);
+      });
+      row.querySelector(`#ch-open-${idx}`).addEventListener('click', () => openLoaderModal(idx));
+      row.querySelector(`#ch-lvl-${idx}`).addEventListener('input', (e) => {
         ch.mix.level = parseFloat(e.target.value);
         document.getElementById(`ch-lvl-v-${idx}`).textContent = `${Math.round(ch.mix.level * 100)}%`;
         pushMix();
       });
-      el.querySelector(`#ch-pan-${idx}`).addEventListener('input', (e) => {
+      const panEl = row.querySelector(`#ch-pan-${idx}`);
+      panEl.addEventListener('input', (e) => {
         ch.mix.pan = parseFloat(e.target.value);
         const pt = Math.abs(ch.mix.pan) < 0.03 ? 'C' : ch.mix.pan < 0 ? `L${Math.round(-ch.mix.pan * 50)}` : `R${Math.round(ch.mix.pan * 50)}`;
         document.getElementById(`ch-pan-v-${idx}`).textContent = pt;
         pushMix();
       });
-      el.querySelector(`#ch-tun-${idx}`).addEventListener('input', (e) => {
-        ch.mix.transpose = parseInt(e.target.value, 10);
-        document.getElementById(`ch-tun-v-${idx}`).textContent = `${ch.mix.transpose > 0 ? '+' : ''}${ch.mix.transpose}`;
+      panEl.addEventListener('dblclick', () => {
+        ch.mix.pan = 0;
+        panEl.value = '0';
+        document.getElementById(`ch-pan-v-${idx}`).textContent = 'C';
         pushMix();
       });
-      el.querySelector(`#ch-fxa-${idx}`).addEventListener('input', (e) => { ch.mix.aux_a_send = parseFloat(e.target.value); pushMix(); });
-      el.querySelector(`#ch-fxb-${idx}`).addEventListener('input', (e) => { ch.mix.aux_b_send = parseFloat(e.target.value); pushMix(); });
-      el.querySelector(`#ch-m-${idx}`).addEventListener('click', (e) => { ch.mix.mute = !ch.mix.mute; e.target.classList.toggle('mute-on', ch.mix.mute); pushMix(); });
-      el.querySelector(`#ch-s-${idx}`).addEventListener('click', (e) => { ch.mix.solo = !ch.mix.solo; e.target.classList.toggle('solo-on', ch.mix.solo); pushMix(); });
-      el.querySelector(`#ch-e-${idx}`).addEventListener('click', () => { selectChannel(idx); switchPage('main'); });
+      row.querySelector(`#ch-aux-${idx}`).addEventListener('change', (e) => {
+        const preset = AUX_COMBO_PRESETS.find((p) => p.id === e.target.value);
+        if (preset) {
+          ch.mix.aux_a_send = preset.a;
+          ch.mix.aux_b_send = preset.b;
+          pushMix();
+        }
+      });
+      row.querySelector(`#ch-e-${idx}`).addEventListener('click', () => {
+        selectChannel(idx);
+        switchPage('main');
+      });
     });
   }
 
@@ -2408,6 +3425,7 @@ select:focus, input:focus { border-color: var(--amber); }
     renderBusMatrix();
     renderMidiMacroCards();
     if (activePage === 'mixer') renderMixerRack();
+    if (activePage === 'gen') syncGenView();
   }
 
   function updateEnvLabelsAndCurve(ei, env) {
@@ -2747,27 +3765,81 @@ select:focus, input:focus { border-color: var(--amber); }
         pushBusConfig();
       });
     }
+
+    const chStrip = document.getElementById('bus-ch-strip');
+    if (chStrip) {
+      const busOpts = OUTPUT_BUSES.map(([k, l]) => `<option value="${k}">${l}</option>`).join('');
+      chStrip.innerHTML = '';
+      rackState.channels.forEach((ch, ci) => {
+        const cell = document.createElement('div');
+        cell.className = 'bus-ch-cell';
+        cell.innerHTML = `<label>CH ${String(ci + 1).padStart(2, '0')}</label><select data-chbus="${ci}">${busOpts}</select>`;
+        const sel = cell.querySelector('select');
+        sel.value = ch.mix.output_bus;
+        sel.addEventListener('change', () => {
+          ch.mix.output_bus = sel.value;
+          if (IS_TAURI) invoke('channel_set_mix', { channel: ci, mix: ch.mix });
+          if (ci === selectedCh) syncMainPanel();
+          renderBusMatrix();
+        });
+        chStrip.appendChild(cell);
+      });
+    }
   }
 
   function pushBusConfig() {
     if (IS_TAURI) invoke('bus_set_config', { config: rackState.bus_config });
   }
 
-  // ==================== MODALS & E-MU .E4B IMPORTER ====================
-  function openLoaderModal(chIdx) {
-    loaderTargetCh = chIdx;
-    document.getElementById('modal-loader-title').textContent = `LOAD PRESET / SAMPLE INTO CH ${String(chIdx + 1).padStart(2, '0')}`;
+  // ==================== MODALS, BANK MANAGER & E-MU .E4B IMPORTER ====================
+  function escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderBankManagerModal() {
+    document.getElementById('modal-loader-title').textContent = `BANK & PRESET MANAGER — TARGET CH ${String(loaderTargetCh + 1).padStart(2, '0')}`;
+    const banks = rackState.banks || [];
+    const activeId = rackState.active_bank_id || (banks[0] ? banks[0].id : '');
+    const activeBank = banks.find((b) => b.id === activeId) || banks[0];
+
+    const bankSel = document.getElementById('sel-active-bank');
+    bankSel.innerHTML = banks.map((b) =>
+      `<option value="${escapeHtml(b.id)}">${escapeHtml(b.name)} (${b.preset_count})${b.is_factory ? ' [FACTORY]' : ''}</option>`
+    ).join('');
+    if (activeId) bankSel.value = activeId;
+
+    const delBtn = document.getElementById('btn-bank-delete');
+    delBtn.disabled = !activeBank || Boolean(activeBank.is_factory);
+    delBtn.style.opacity = delBtn.disabled ? '0.42' : '1';
+    document.getElementById('bank-del-confirm-bar').classList.remove('open');
+
+    document.getElementById('lbl-bank-presets-head').textContent =
+      `PRESETS IN "${(activeBank ? activeBank.name : 'BANK').toUpperCase()}" (MIDI PC 000–${String(Math.max(0, rackState.presets.length - 1)).padStart(3, '0')})`;
+    document.getElementById('lbl-bank-preset-count').textContent = `${rackState.presets.length} PRESETS`;
+
     const list = document.getElementById('modal-preset-list');
+    if (!rackState.presets.length) {
+      list.innerHTML = `<div class="modal-row" style="color:var(--text-2);justify-content:center;">Empty Bank — click "SAVE CH &rarr; BANK", "IMPORT .E4B", or "MERGE .JSON" to add presets</div>`;
+      return;
+    }
+
     list.innerHTML = rackState.presets.map((pr) => `
       <div class="modal-row">
-        <div>
+        <div class="modal-row-left">
           <span style="color:var(--amber);">PC ${String(pr.index).padStart(3, '0')}</span>
-          <span style="margin-left:8px;color:var(--text-0);">${pr.name}</span>
-          <span style="margin-left:8px;color:var(--text-2);">[${pr.category}]</span>
+          <span style="color:var(--text-0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(pr.name)}</span>
+          <span style="color:var(--text-2);">[${escapeHtml(pr.category)}]</span>
+          ${pr.zone_count > 0 ? `<span class="zone-tag">${pr.zone_count}Z</span>` : ''}
         </div>
-        <button class="hw-btn phosphor" data-pidx="${pr.index}" style="padding:3px 9px;">LOAD</button>
+        <div class="modal-row-actions">
+          <button class="hw-btn phosphor" data-pidx="${pr.index}" style="padding:3px 9px;">LOAD</button>
+          <button class="hw-btn danger" data-del-pidx="${pr.index}" title="Remove preset from bank" style="padding:3px 7px;">&times;</button>
+        </div>
       </div>
     `).join('');
+
     list.querySelectorAll('button[data-pidx]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const pidx = parseInt(btn.dataset.pidx, 10);
@@ -2775,11 +3847,43 @@ select:focus, input:focus { border-color: var(--amber); }
         document.getElementById('modal-loader').classList.remove('open');
       });
     });
+
+    list.querySelectorAll('button[data-del-pidx]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const pidx = parseInt(btn.dataset.delPidx, 10);
+        const bankId = rackState.active_bank_id;
+        if (IS_TAURI) {
+          try {
+            rackState = await invoke('bank_remove_preset', { bankId, presetIndex: pidx });
+            renderBankManagerModal();
+            syncMainPanel();
+            showToast('Preset removed from bank');
+          } catch (err) { showToast(String(err), true); }
+        } else if (previewBanks[bankId]) {
+          previewBanks[bankId].presets.splice(pidx, 1);
+          syncPreviewBanksToRackState(bankId);
+          renderBankManagerModal();
+          syncMainPanel();
+          showToast('Preset removed from bank');
+        }
+      });
+    });
+  }
+
+  function openLoaderModal(chIdx) {
+    loaderTargetCh = chIdx;
+    document.getElementById('bank-new-bar').classList.remove('open');
+    document.getElementById('bank-del-confirm-bar').classList.remove('open');
+    renderBankManagerModal();
     document.getElementById('modal-loader').classList.add('open');
   }
 
   async function loadPresetIndexToChannel(chIdx, pidx) {
-    const count = Math.max(1, rackState.presets.length);
+    if (!rackState.presets.length) {
+      showToast('Active bank has no presets yet', true);
+      return;
+    }
+    const count = rackState.presets.length;
     const wrapped = ((pidx % count) + count) % count;
     activePresetIdx[chIdx] = wrapped;
     if (IS_TAURI) {
@@ -2789,8 +3893,10 @@ select:focus, input:focus { border-color: var(--amber); }
         afterChannelReplaced(chIdx, `Loaded ${snap.program.name} onto CH ${chIdx + 1}`);
       } catch (err) { showToast(String(err), true); }
     } else {
-      const def = makeFallbackState();
-      rackState.channels[chIdx].program = def.channels[wrapped % 4].program;
+      const bank = previewBanks[rackState.active_bank_id];
+      const prog = bank && bank.presets[wrapped];
+      if (!prog) return;
+      rackState.channels[chIdx].program = JSON.parse(JSON.stringify(prog));
       afterChannelReplaced(chIdx, `Loaded ${rackState.channels[chIdx].program.name}`);
     }
   }
@@ -2877,6 +3983,27 @@ select:focus, input:focus { border-color: var(--amber); }
     };
   }
 
+  function updateE4bSelectionCount() {
+    const boxes = Array.from(document.querySelectorAll('#modal-e4b-list .e4b-pr-chk'));
+    const checked = boxes.filter((b) => b.checked).length;
+    document.getElementById('e4b-sel-count').textContent = `${checked} / ${boxes.length} SELECTED`;
+    document.getElementById('btn-e4b-merge-bank').disabled = checked === 0;
+  }
+
+  function populateE4bMergeBankSelect(defaultBankName) {
+    const sel = document.getElementById('sel-e4b-merge-bank');
+    const banks = rackState.banks || [];
+    sel.innerHTML = banks.map((b) =>
+      `<option value="${escapeHtml(b.id)}">Merge into: ${escapeHtml(b.name)} (${b.preset_count})</option>`
+    ).join('') + `<option value="__new__">+ Create New Bank from .E4B...</option>`;
+
+    const activeId = rackState.active_bank_id || (banks[0] ? banks[0].id : '__new__');
+    sel.value = activeId;
+    const newInp = document.getElementById('inp-e4b-new-bank');
+    newInp.value = defaultBankName || 'E4B Bank';
+    newInp.style.display = sel.value === '__new__' ? 'block' : 'none';
+  }
+
   function openE4bBrowserModal(summary) {
     browserE4bBank = summary;
     document.getElementById('modal-e4b-title').textContent = `E-MU .E4B BANK — ${summary.bank_name}`;
@@ -2887,14 +4014,19 @@ select:focus, input:focus { border-color: var(--amber); }
     const list = document.getElementById('modal-e4b-list');
     list.innerHTML = summary.presets.map((pr) => `
       <div class="modal-row">
-        <div>
+        <label class="modal-row-left" style="cursor:pointer;">
+          <input type="checkbox" class="e4b-pr-chk" data-e4p-idx="${pr.index}" checked />
           <span style="color:var(--amber);">#${String(pr.preset_id).padStart(3, '0')}</span>
-          <span style="margin-left:8px;color:var(--text-0);">${pr.name}</span>
-          <span style="margin-left:8px;color:var(--text-2);">(${pr.zone_count} zones)</span>
-        </div>
-        <button class="hw-btn phosphor" data-e4p="${pr.index}" style="padding:3px 9px;">LOAD -> CH ${String(loaderTargetCh + 1).padStart(2, '0')}</button>
+          <span style="color:var(--text-0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(pr.name)}</span>
+          <span style="color:var(--text-2);">(${pr.zone_count} zones)</span>
+        </label>
+        <button class="hw-btn phosphor" data-e4p="${pr.index}" style="padding:3px 9px;">LOAD &rarr; CH ${String(loaderTargetCh + 1).padStart(2, '0')}</button>
       </div>
     `).join('');
+
+    list.querySelectorAll('.e4b-pr-chk').forEach((chk) => {
+      chk.addEventListener('change', updateE4bSelectionCount);
+    });
 
     list.querySelectorAll('button[data-e4p]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -2914,15 +4046,31 @@ select:focus, input:focus { border-color: var(--amber); }
         document.getElementById('modal-e4b').classList.remove('open');
       });
     });
+
+    populateE4bMergeBankSelect(summary.bank_name);
+    updateE4bSelectionCount();
     document.getElementById('modal-e4b').classList.add('open');
   }
 
   function openSaveModal(mode) {
-    saveMode = mode;
-    document.getElementById('btn-save-mode-preset').classList.toggle('active', mode === 'preset');
-    document.getElementById('btn-save-mode-multi').classList.toggle('active', mode === 'multi');
+    saveMode = mode || 'bank';
+    document.getElementById('btn-save-mode-bank').classList.toggle('active', saveMode === 'bank');
+    document.getElementById('btn-save-mode-preset').classList.toggle('active', saveMode === 'preset');
+    document.getElementById('btn-save-mode-multi').classList.toggle('active', saveMode === 'multi');
+
+    const bankRow = document.getElementById('save-bank-row');
+    bankRow.style.display = saveMode === 'bank' ? 'flex' : 'none';
+    const sel = document.getElementById('sel-save-bank');
+    const banks = rackState.banks || [];
+    sel.innerHTML = banks.map((b) =>
+      `<option value="${escapeHtml(b.id)}">${escapeHtml(b.name)} (${b.preset_count})</option>`
+    ).join('');
+    if (rackState.active_bank_id) sel.value = rackState.active_bank_id;
+
     document.getElementById('inp-save-name').value =
-      mode === 'multi' ? 'EMU_X3_Multi_Setup' : rackState.channels[selectedCh].program.name;
+      saveMode === 'multi' ? 'SYCORE_Z16_Multi_Setup' : rackState.channels[selectedCh].program.name;
+    document.getElementById('btn-save-confirm').textContent =
+      saveMode === 'bank' ? 'SAVE TO BANK' : saveMode === 'multi' ? 'SAVE MULTI JSON' : 'EXPORT PRESET JSON';
     document.getElementById('modal-save').classList.add('open');
   }
 
@@ -2977,7 +4125,7 @@ select:focus, input:focus { border-color: var(--amber); }
     let anyMidi = false;
     for (let i = 0; i < 16; i++) {
       const mtr = document.getElementById(`ch-meter-${i}`);
-      if (mtr) mtr.style.height = `${Math.min(100, Math.round(f.channel_peaks[i] * 100))}%`;
+      if (mtr) mtr.style.width = `${Math.min(100, Math.round(f.channel_peaks[i] * 100))}%`;
       const act = f.channel_activity[i] > 0.15;
       if (act) anyMidi = true;
       const led = document.getElementById(`ch-act-${i}`);
@@ -3019,7 +4167,7 @@ select:focus, input:focus { border-color: var(--amber); }
     // Top 1U Strip Controls
     document.getElementById('btn-ch-up').addEventListener('click', () => selectChannel(selectedCh + 1));
     document.getElementById('btn-ch-dn').addEventListener('click', () => selectChannel(selectedCh - 1));
-    document.getElementById('btn-top-save').addEventListener('click', () => openSaveModal('preset'));
+    document.getElementById('btn-top-save').addEventListener('click', () => openSaveModal('bank'));
     document.getElementById('btn-top-power').addEventListener('click', () => {
       droneActive = false;
       stopBrowserDrone();
@@ -3358,8 +4506,164 @@ select:focus, input:focus { border-color: var(--amber); }
       }
     });
 
-    // Modals
+    // Modals: Bank & Preset Manager
     document.getElementById('btn-close-loader').addEventListener('click', () => document.getElementById('modal-loader').classList.remove('open'));
+    document.getElementById('sel-active-bank').addEventListener('change', async (e) => {
+      const bankId = e.target.value;
+      if (IS_TAURI) {
+        try {
+          rackState = await invoke('bank_select', { bankId });
+          renderBankManagerModal();
+          syncMainPanel();
+          showToast(`Active bank switched`);
+        } catch (err) { showToast(String(err), true); }
+      } else {
+        syncPreviewBanksToRackState(bankId);
+        renderBankManagerModal();
+        syncMainPanel();
+        showToast(`Active bank: ${previewBanks[bankId]?.name || bankId}`);
+      }
+    });
+
+    document.getElementById('btn-bank-new').addEventListener('click', () => {
+      document.getElementById('bank-del-confirm-bar').classList.remove('open');
+      const box = document.getElementById('bank-new-bar');
+      box.classList.toggle('open');
+      if (box.classList.contains('open')) {
+        const inp = document.getElementById('inp-new-bank-name');
+        inp.value = '';
+        inp.focus();
+      }
+    });
+    document.getElementById('btn-bank-new-cancel').addEventListener('click', () => {
+      document.getElementById('bank-new-bar').classList.remove('open');
+    });
+    const doCreateBank = async () => {
+      const name = document.getElementById('inp-new-bank-name').value.trim();
+      if (!name) { showToast('Enter a bank name first', true); return; }
+      document.getElementById('bank-new-bar').classList.remove('open');
+      if (IS_TAURI) {
+        try {
+          rackState = await invoke('bank_create', { name });
+          renderBankManagerModal();
+          syncMainPanel();
+          showToast(`Created bank "${name}"`);
+        } catch (err) { showToast(String(err), true); }
+      } else {
+        const id = sanitizePreviewBankId(name);
+        previewBanks[id] = { id, name, is_factory: false, presets: [] };
+        syncPreviewBanksToRackState(id);
+        renderBankManagerModal();
+        syncMainPanel();
+        showToast(`Created bank "${name}"`);
+      }
+    };
+    document.getElementById('btn-bank-new-ok').addEventListener('click', doCreateBank);
+    document.getElementById('inp-new-bank-name').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') doCreateBank();
+    });
+
+    document.getElementById('btn-bank-delete').addEventListener('click', () => {
+      const activeBank = (rackState.banks || []).find((b) => b.id === rackState.active_bank_id);
+      if (!activeBank || activeBank.is_factory) return;
+      document.getElementById('bank-new-bar').classList.remove('open');
+      document.getElementById('lbl-bank-del-confirm').textContent =
+        `Delete bank "${activeBank.name}" (${activeBank.preset_count} presets)?`;
+      document.getElementById('bank-del-confirm-bar').classList.add('open');
+    });
+    document.getElementById('btn-bank-del-cancel').addEventListener('click', () => {
+      document.getElementById('bank-del-confirm-bar').classList.remove('open');
+    });
+    document.getElementById('btn-bank-del-ok').addEventListener('click', async () => {
+      const bankId = rackState.active_bank_id;
+      document.getElementById('bank-del-confirm-bar').classList.remove('open');
+      if (IS_TAURI) {
+        try {
+          rackState = await invoke('bank_delete', { bankId });
+          renderBankManagerModal();
+          syncMainPanel();
+          showToast('Bank deleted');
+        } catch (err) { showToast(String(err), true); }
+      } else {
+        delete previewBanks[bankId];
+        syncPreviewBanksToRackState('00_Factory_Bank');
+        renderBankManagerModal();
+        syncMainPanel();
+        showToast('Bank deleted');
+      }
+    });
+
+    document.getElementById('btn-bank-export').addEventListener('click', async () => {
+      const bankId = rackState.active_bank_id;
+      const collectSamples = document.getElementById('chk-bank-collect').checked;
+      if (IS_TAURI) {
+        try {
+          const out = await invoke('bank_export_dialog', { bankId, collectSamples });
+          if (out) showToast(`Bank exported to ${out}`);
+        } catch (err) { showToast(String(err), true); }
+      } else {
+        const b = previewBanks[bankId];
+        if (!b) return;
+        const payload = JSON.stringify({ id: b.id, name: b.name, presets: b.presets }, null, 2);
+        const blob = new Blob([payload], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${b.id}.x3bank.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast(`Exported "${b.name}" (${b.presets.length} presets)`);
+      }
+    });
+
+    const triggerBankImport = async (mergeIntoBankId) => {
+      const collectSamples = document.getElementById('chk-bank-collect').checked;
+      if (IS_TAURI) {
+        try {
+          const updated = await invoke('bank_import_dialog', { mergeIntoBankId, collectSamples });
+          if (updated) {
+            rackState = updated;
+            renderBankManagerModal();
+            syncMainPanel();
+            showToast(mergeIntoBankId ? 'Merged presets into active bank' : 'Imported bank successfully');
+          }
+        } catch (err) { showToast(String(err), true); }
+      } else {
+        browserBankImportMergeTarget = mergeIntoBankId;
+        const inp = document.getElementById('browser-bank-input');
+        inp.value = '';
+        inp.click();
+      }
+    };
+    document.getElementById('btn-bank-import').addEventListener('click', () => triggerBankImport(null));
+    document.getElementById('btn-bank-merge-json').addEventListener('click', () => triggerBankImport(rackState.active_bank_id));
+
+    document.getElementById('browser-bank-input').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        const programs = Array.isArray(parsed.presets) ? parsed.presets : (parsed.name && parsed.filter ? [parsed] : []);
+        if (!programs.length) throw new Error('File does not contain valid SY.CORE Z-16 bank or preset JSON');
+        if (browserBankImportMergeTarget && previewBanks[browserBankImportMergeTarget]) {
+          const added = appendProgramsToPreviewBank(browserBankImportMergeTarget, programs);
+          renderBankManagerModal();
+          syncMainPanel();
+          showToast(`Merged ${added} preset(s) into "${previewBanks[browserBankImportMergeTarget].name}"`);
+        } else {
+          const bankName = (parsed.name || file.name.replace(/\.x3bank\.json$|\.json$/i, '')).trim() || 'Imported Bank';
+          const id = sanitizePreviewBankId(bankName);
+          previewBanks[id] = { id, name: bankName, is_factory: false, presets: [] };
+          const added = appendProgramsToPreviewBank(id, programs);
+          renderBankManagerModal();
+          syncMainPanel();
+          showToast(`Imported bank "${bankName}" (${added} presets)`);
+        }
+      } catch (err) { showToast(String(err.message || err), true); }
+    });
+
     document.getElementById('btn-ml-e4b').addEventListener('click', () => { document.getElementById('modal-loader').classList.remove('open'); triggerOpenE4b(loaderTargetCh); });
     document.getElementById('btn-ml-sfz').addEventListener('click', () => { document.getElementById('modal-loader').classList.remove('open'); doLoadSfz(loaderTargetCh); });
     document.getElementById('btn-ml-wavdir').addEventListener('click', () => { document.getElementById('modal-loader').classList.remove('open'); doLoadWavDir(loaderTargetCh); });
@@ -3371,9 +4675,73 @@ select:focus, input:focus { border-color: var(--amber); }
         if (snap) { rackState.channels[loaderTargetCh] = snap; afterChannelReplaced(loaderTargetCh, `Loaded "${snap.program.name}"`); }
       } catch (err) { showToast(String(err), true); }
     });
+    document.getElementById('btn-ml-save-to-bank').addEventListener('click', () => {
+      selectedCh = loaderTargetCh;
+      document.getElementById('modal-loader').classList.remove('open');
+      openSaveModal('bank');
+    });
 
+    // Modal: E-MU .E4B Bank Browser + Merge to Bank
     document.getElementById('btn-close-e4b').addEventListener('click', () => document.getElementById('modal-e4b').classList.remove('open'));
     document.getElementById('btn-e4b-done').addEventListener('click', () => document.getElementById('modal-e4b').classList.remove('open'));
+    document.getElementById('btn-e4b-sel-all').addEventListener('click', () => {
+      document.querySelectorAll('#modal-e4b-list .e4b-pr-chk').forEach((c) => { c.checked = true; });
+      updateE4bSelectionCount();
+    });
+    document.getElementById('btn-e4b-sel-none').addEventListener('click', () => {
+      document.querySelectorAll('#modal-e4b-list .e4b-pr-chk').forEach((c) => { c.checked = false; });
+      updateE4bSelectionCount();
+    });
+    document.getElementById('sel-e4b-merge-bank').addEventListener('change', (e) => {
+      const inp = document.getElementById('inp-e4b-new-bank');
+      inp.style.display = e.target.value === '__new__' ? 'block' : 'none';
+      if (e.target.value === '__new__') inp.focus();
+    });
+
+    document.getElementById('btn-e4b-merge-bank').addEventListener('click', async () => {
+      const selIndices = Array.from(document.querySelectorAll('#modal-e4b-list .e4b-pr-chk:checked'))
+        .map((c) => parseInt(c.dataset.e4pIdx, 10));
+      if (!selIndices.length) { showToast('Select at least one .E4B preset to merge', true); return; }
+
+      const targetChoice = document.getElementById('sel-e4b-merge-bank').value;
+      const isNew = targetChoice === '__new__';
+      const newBankName = isNew
+        ? (document.getElementById('inp-e4b-new-bank').value.trim() || (browserE4bBank ? browserE4bBank.bank_name : 'E4B Bank'))
+        : null;
+      const targetBankId = isNew ? null : targetChoice;
+      const collectSamples = document.getElementById('chk-e4b-collect').checked;
+
+      if (IS_TAURI) {
+        try {
+          rackState = await invoke('e4b_merge_to_bank', {
+            targetBankId,
+            newBankName,
+            presetIndices: selIndices,
+            collectSamples,
+          });
+          syncMainPanel();
+          document.getElementById('modal-e4b').classList.remove('open');
+          const b = (rackState.banks || []).find((x) => x.id === rackState.active_bank_id);
+          showToast(`Merged ${selIndices.length} E4B preset(s) into "${b ? b.name : 'Bank'}"`);
+        } catch (err) { showToast(String(err), true); }
+      } else if (browserE4bBank) {
+        const destId = isNew ? sanitizePreviewBankId(newBankName) : targetBankId;
+        if (isNew) previewBanks[destId] = { id: destId, name: newBankName, is_factory: false, presets: [] };
+        const baseTemplate = JSON.parse(JSON.stringify(rackState.channels[loaderTargetCh].program));
+        const progs = selIndices.map((idx) => {
+          const pr = browserE4bBank.presets[idx];
+          const p = JSON.parse(JSON.stringify(baseTemplate));
+          p.name = pr ? pr.name : `E4B Preset ${idx + 1}`;
+          p.category = 'E4B';
+          return p;
+        });
+        const added = appendProgramsToPreviewBank(destId, progs);
+        syncMainPanel();
+        document.getElementById('modal-e4b').classList.remove('open');
+        showToast(`Merged ${added} E4B preset(s) into "${previewBanks[destId].name}"`);
+      }
+    });
+
     document.getElementById('btn-e4b-load-multi').addEventListener('click', async () => {
       if (IS_TAURI) {
         try { rackState = await invoke('e4b_load_bank_to_multi'); syncAllViewsFromChannel(); showToast('Loaded E4B bank presets across CH 01–16'); }
@@ -3392,32 +4760,733 @@ select:focus, input:focus { border-color: var(--amber); }
       catch (err) { showToast(String(err.message || err), true); }
     });
 
+    // Modal: Save to Bank / Export Preset / 16-CH Multi
     document.getElementById('btn-close-save').addEventListener('click', () => document.getElementById('modal-save').classList.remove('open'));
     document.getElementById('btn-save-cancel').addEventListener('click', () => document.getElementById('modal-save').classList.remove('open'));
+    document.getElementById('btn-save-mode-bank').addEventListener('click', () => openSaveModal('bank'));
     document.getElementById('btn-save-mode-preset').addEventListener('click', () => openSaveModal('preset'));
     document.getElementById('btn-save-mode-multi').addEventListener('click', () => openSaveModal('multi'));
     document.getElementById('btn-save-confirm').addEventListener('click', async () => {
       const name = document.getElementById('inp-save-name').value.trim();
       const collectSamples = document.getElementById('chk-save-collect').checked;
+      const bankId = document.getElementById('sel-save-bank').value || rackState.active_bank_id;
       document.getElementById('modal-save').classList.remove('open');
-      if (!IS_TAURI) { showToast(`Saved "${name}" (native disk export runs in Tauri build)`); return; }
+
+      if (saveMode === 'bank') {
+        if (IS_TAURI) {
+          try {
+            rackState = await invoke('bank_save_channel_preset', {
+              channel: selectedCh,
+              bankId,
+              presetName: name,
+              collectSamples,
+            });
+            syncAllViewsFromChannel();
+            const b = (rackState.banks || []).find((x) => x.id === bankId);
+            showToast(`Saved "${name}" to bank "${b ? b.name : bankId}"`);
+          } catch (err) { showToast(String(err), true); }
+        } else {
+          const prog = JSON.parse(JSON.stringify(rackState.channels[selectedCh].program));
+          if (name) prog.name = name;
+          rackState.channels[selectedCh].program.name = prog.name;
+          appendProgramsToPreviewBank(bankId, [prog]);
+          syncAllViewsFromChannel();
+          showToast(`Saved "${prog.name}" to bank "${previewBanks[bankId]?.name || bankId}"`);
+        }
+        return;
+      }
+
+      if (!IS_TAURI) {
+        if (saveMode === 'preset') {
+          const prog = JSON.parse(JSON.stringify(rackState.channels[selectedCh].program));
+          if (name) prog.name = name;
+          const blob = new Blob([JSON.stringify(prog, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${(prog.name || 'preset').replace(/[^a-zA-Z0-9_-]+/g, '_')}.json`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          showToast(`Exported "${prog.name}.json"`);
+        } else {
+          showToast(`Saved "${name}" (native multi disk export runs in Tauri build)`);
+        }
+        return;
+      }
+
       try {
         if (saveMode === 'multi') {
           const p = await invoke('multi_save_dialog', { multiName: name, collectSamples });
           if (p) showToast(`Multi-Setup saved to ${p}`);
         } else {
           const p = await invoke('preset_save_channel_dialog', { channel: selectedCh, presetName: name, collectSamples });
-          if (p) { rackState = await invoke('get_full_state'); syncAllViewsFromChannel(); showToast(`Preset saved to ${p}`); }
+          if (p) { rackState = await invoke('get_full_state'); syncAllViewsFromChannel(); showToast(`Preset exported to ${p}`); }
         }
       } catch (err) { showToast(String(err), true); }
     });
   }
 
+  // ==================== PARAMETRIC Z-PLANE PRESET GENERATOR ====================
+  const GEN_CATEGORIES = [
+    'Pad', 'Lead', 'Bass', 'Keys', 'Pluck', 'Drone',
+    'Arp/Seq', 'Brass', 'Choir', 'Strings', 'FX/Atmos', 'Metallic',
+  ];
+  const GEN_MOODS = [
+    'Dark', 'Bright', 'Warm', 'Aggressive', 'Ethereal', 'Acid', 'Vintage', 'Cyber', 'Hypnotic',
+  ];
+  const GEN_NAME_ADJS = {
+    Dark: ['Obsidian', 'Abyssal', 'Shadow', 'Nocturne', 'Subterranean', 'Eclipse'],
+    Bright: ['Solar', 'Crystal', 'Prism', 'Luminous', 'Radiant', 'Zenith'],
+    Warm: ['Velvet', 'Amber', 'Solstice', 'Golden', 'Analog', 'Tape'],
+    Aggressive: ['Iron', 'Voltage', 'Raptor', 'Overdrive', 'Titan', 'Serrated'],
+    Ethereal: ['Celestial', 'Nebula', 'Phaedra', 'Astral', 'Mirage', 'Aether'],
+    Acid: ['Resonant', 'Cobra', 'Venom', 'TB-Morph', 'Caustic', 'Squeltch'],
+    Vintage: ['Prophet', 'Emulator', 'E-MU 94', 'Tape', 'Juno', 'Heritage'],
+    Cyber: ['Vector', 'Chrome', 'Neon', 'Matrix', 'Quantum', 'Hyper'],
+    Hypnotic: ['Spiral', 'Trance', 'Pendulum', 'Orbit', 'Mirage', 'Pulse'],
+  };
+  const GEN_NAME_NOUNS = {
+    Pad: ['Horizon', 'Cathedral', 'Pad', 'Drift', 'Canopy', 'Wash'],
+    Lead: ['Lead', 'Laser', 'Soloist', 'Viper', 'Cut', 'Flare'],
+    Bass: ['Sub', 'Bass', 'Foundation', 'Growl', 'Anchor', 'Pulse'],
+    Keys: ['Keys', 'Tine', 'Clav', 'Rhodes', 'Bell', 'Ivory'],
+    Pluck: ['Pluck', 'Harp', 'Pizz', 'Spark', 'Drop', 'Kalimba'],
+    Drone: ['Monolith', 'Drone', 'Void', 'Bed', 'Continuum', 'Reactor'],
+    'Arp/Seq': ['Seq 960', 'Arp', 'Matrix', 'Step', 'Circuit', 'Clock'],
+    Brass: ['Horns', 'Brass', 'Fanfare', 'Stab', 'Polybrass', 'Swarm'],
+    Choir: ['Choir', 'Vox', 'Formant', 'Soprano', 'Chorus', 'Angels'],
+    Strings: ['Ensemble', 'Strings', 'Solina', 'Chamber', 'Bow', 'Arco'],
+    'FX/Atmos': ['Telemetry', 'Atmos', 'Sweep', 'Transmission', 'Rift', 'Pulse'],
+    Metallic: ['Comb', 'Anvil', 'Gong', 'Chime', 'Alloy', 'Resonator'],
+  };
+
+  const genState = {
+    category: 'Pad',
+    mood: 'Ethereal',
+    zplane: 'auto',
+    evolving: 0.72,
+    brightness: 0.55,
+    grit: 0.45,
+    density: 0.60,
+    envLen: 0.65,
+    history: [],
+  };
+
+  const rand = (min, max) => min + Math.random() * (max - min);
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  function buildGeneratedProgram() {
+    const cat = genState.category;
+    const mood = genState.mood;
+    const evo = genState.evolving;
+    const bri = genState.brightness;
+    const grit = genState.grit;
+    const den = genState.density;
+    const elen = genState.envLen;
+
+    // 1. Waveform + Oscillator DNA
+    const catWaves = {
+      Pad: ['Saw', 'Square', 'FmBell'],
+      Lead: ['Saw', 'Square', 'FmBell'],
+      Bass: ['Sub', 'Saw', 'Square'],
+      Keys: ['FmBell', 'Square', 'Sine'],
+      Pluck: ['Saw', 'FmBell', 'Square'],
+      Drone: ['Saw', 'Sub', 'FmBell'],
+      'Arp/Seq': ['Saw', 'Square', 'FmBell'],
+      Brass: ['Saw', 'Square'],
+      Choir: ['Saw', 'Sine'],
+      Strings: ['Saw', 'Square'],
+      'FX/Atmos': ['FmBell', 'Noise', 'Saw'],
+      Metallic: ['FmBell', 'Square', 'Saw'],
+    };
+    let waveform = pick(catWaves[cat] || ['Saw']);
+    if (mood === 'Acid' && (cat === 'Bass' || cat === 'Lead' || cat === 'Arp/Seq')) waveform = pick(['Saw', 'Square']);
+    if (mood === 'Cyber' && den > 0.55) waveform = pick(['FmBell', 'Saw']);
+
+    const sub_level = clamp(
+      (cat === 'Bass' ? 0.55 : cat === 'Drone' ? 0.42 : 0.14) + den * 0.35 + (mood === 'Dark' || mood === 'Warm' ? 0.15 : -0.05) + rand(-0.08, 0.08),
+      0, 1
+    );
+    const noise_level = clamp(
+      (cat === 'FX/Atmos' ? 0.32 : cat === 'Choir' || cat === 'Strings' ? 0.08 : 0.02) + (mood === 'Ethereal' || mood === 'Vintage' ? 0.06 : 0) + rand(0, 0.06),
+      0, 0.75
+    );
+    const detune_cents = clamp(
+      (cat === 'Bass' ? 4 : cat === 'Pad' || cat === 'Strings' || cat === 'Choir' ? 18 : 10) + den * 22 + (mood === 'Vintage' ? 8 : 0) + rand(-3, 5),
+      0, 48
+    );
+    const fm_amount = clamp(
+      (waveform === 'FmBell' ? 0.42 : cat === 'Metallic' || cat === 'FX/Atmos' ? 0.45 : 0.0) + (mood === 'Cyber' || mood === 'Aggressive' ? 0.22 * den : 0.08 * den),
+      0, 0.95
+    );
+    const fm_ratio = pick(cat === 'Keys' || cat === 'Pluck' ? [1.0, 2.0, 3.0, 3.5] : cat === 'Metallic' || cat === 'FX/Atmos' ? [1.41, 2.75, 3.5, 5.25, 7.0] : [1.0, 1.5, 2.0, 3.0]);
+
+    // 2. Z-Plane Filter Frames A -> B
+    let frame_a = 'Lp24Resonant';
+    let frame_b = 'PeakTilt';
+    if (genState.zplane === 'analog') {
+      frame_a = pick(['Lp24Resonant', 'Lp12Classic']);
+      frame_b = pick(['PeakTilt', 'Lp24Resonant', 'Bp12Vocal']);
+    } else if (genState.zplane === 'formant') {
+      frame_a = pick(['FormantAh', 'FormantOo']);
+      frame_b = pick(['FormantEe', 'FormantAh', 'Bp12Vocal']);
+    } else if (genState.zplane === 'acid') {
+      frame_a = 'Lp24Resonant';
+      frame_b = pick(['PhaserNotch', 'PeakTilt']);
+    } else if (genState.zplane === 'metallic') {
+      frame_a = 'CombMetallic';
+      frame_b = pick(['Bp12Vocal', 'PhaserNotch', 'Lp12Classic']);
+    } else if (genState.zplane === 'air') {
+      frame_a = pick(['Hp24Resonant', 'Bp12Vocal']);
+      frame_b = 'Lp12Classic';
+    } else {
+      // Auto selection by Category + Mood
+      if (cat === 'Choir') { frame_a = 'FormantAh'; frame_b = pick(['FormantEe', 'FormantOo']); }
+      else if (cat === 'Metallic') { frame_a = 'CombMetallic'; frame_b = pick(['PhaserNotch', 'Lp12Classic']); }
+      else if (cat === 'FX/Atmos') { frame_a = pick(['PhaserNotch', 'CombMetallic', 'Hp24Resonant']); frame_b = pick(['FormantEe', 'Bp12Vocal', 'CombMetallic']); }
+      else if (mood === 'Acid') { frame_a = 'Lp24Resonant'; frame_b = 'PhaserNotch'; }
+      else if (mood === 'Ethereal') { frame_a = pick(['FormantOo', 'Lp12Classic', 'Bp12Vocal']); frame_b = pick(['FormantEe', 'PhaserNotch']); }
+      else if (mood === 'Cyber' || mood === 'Aggressive') { frame_a = pick(['Lp24Resonant', 'CombMetallic']); frame_b = pick(['PhaserNotch', 'PeakTilt']); }
+      else if (mood === 'Dark' || cat === 'Bass') { frame_a = 'Lp24Resonant'; frame_b = pick(['PeakTilt', 'FormantOo']); }
+      else { frame_a = pick(['Lp24Resonant', 'Lp12Classic', 'FormantAh']); frame_b = pick(['PeakTilt', 'Bp12Vocal', 'PhaserNotch']); }
+    }
+
+    const moodCutBias = { Dark: -0.22, Bright: 0.22, Warm: -0.06, Aggressive: 0.14, Ethereal: 0.08, Acid: -0.04, Vintage: -0.08, Cyber: 0.16, Hypnotic: 0.0 }[mood] || 0;
+    const catCutBase = { Bass: 0.28, Drone: 0.42, Pad: 0.52, Choir: 0.58, Strings: 0.62, Brass: 0.55, Lead: 0.58, Keys: 0.66, Pluck: 0.60, 'Arp/Seq': 0.56, 'FX/Atmos': 0.54, Metallic: 0.68 }[cat] || 0.55;
+    const cutNorm = clamp(catCutBase * 0.55 + bri * 0.45 + moodCutBias + rand(-0.07, 0.07), 0.14, 0.94);
+    const cutoff_hz = Math.round(sliderToCutoff(cutNorm));
+    const resonance = clamp((mood === 'Acid' ? 0.52 : 0.16) + grit * 0.52 + rand(-0.06, 0.08), 0.06, 0.88);
+    const drive = clamp((mood === 'Aggressive' || mood === 'Acid' ? 0.35 : 0.12) + grit * 0.55 + (mood === 'Warm' ? 0.15 : 0) + rand(-0.05, 0.06), 0.04, 0.92);
+    const morph = clamp(rand(-0.75, 0.65), -0.95, 0.95);
+    const poles = (den > 0.32 || cat === 'Bass' || mood === 'Acid') ? 12 : 6;
+
+    // 3. DADSR Envelopes scaled by Category & Envelope Length
+    const lenMul = 0.45 + elen * 1.25;
+    const envProfiles = {
+      Pad: { a: 550, d: 1400, s: 0.86, r: 1600, fa: 750, fd: 1800, fs: 0.45 },
+      Drone: { a: 1100, d: 2200, s: 0.92, r: 2400, fa: 1200, fd: 2600, fs: 0.60 },
+      Strings: { a: 380, d: 900, s: 0.88, r: 950, fa: 450, fd: 1100, fs: 0.55 },
+      Choir: { a: 480, d: 1200, s: 0.88, r: 1350, fa: 620, fd: 1400, fs: 0.50 },
+      Bass: { a: 2, d: 280, s: 0.78, r: 140, fa: 2, fd: 220, fs: 0.14 },
+      Lead: { a: 4, d: 340, s: 0.78, r: 240, fa: 5, fd: 380, fs: 0.25 },
+      Brass: { a: 35, d: 420, s: 0.82, r: 280, fa: 65, fd: 520, fs: 0.40 },
+      Keys: { a: 2, d: 980, s: 0.26, r: 580, fa: 2, fd: 560, fs: 0.14 },
+      Pluck: { a: 1.5, d: 260, s: 0.04, r: 240, fa: 1.5, fd: 190, fs: 0.04 },
+      'Arp/Seq': { a: 2, d: 220, s: 0.18, r: 180, fa: 2, fd: 210, fs: 0.10 },
+      'FX/Atmos': { a: 680, d: 1800, s: 0.65, r: 2100, fa: 900, fd: 2200, fs: 0.35 },
+      Metallic: { a: 2, d: 1100, s: 0.16, r: 850, fa: 3, fd: 720, fs: 0.12 },
+    };
+    const ep = envProfiles[cat] || envProfiles.Pad;
+    const env1 = {
+      delay_ms: 0,
+      attack_ms: clamp(ep.a * lenMul * rand(0.75, 1.25), 1, 2800),
+      hold_ms: cat === 'Bass' || cat === 'Pluck' ? Math.round(rand(0, 12)) : Math.round(rand(0, 70) * evo),
+      decay_ms: clamp(ep.d * lenMul * rand(0.8, 1.2), 30, 4800),
+      sustain: clamp(ep.s + rand(-0.08, 0.08), 0.02, 0.98),
+      release_ms: clamp(ep.r * lenMul * rand(0.8, 1.25), 35, 5500),
+    };
+    const env2 = {
+      delay_ms: evo > 0.6 && (cat === 'Pad' || cat === 'Drone' || cat === 'FX/Atmos') ? Math.round(rand(40, 260)) : 0,
+      attack_ms: clamp(ep.fa * lenMul * rand(0.75, 1.3), 1, 2800),
+      hold_ms: Math.round(rand(0, 45)),
+      decay_ms: clamp(ep.fd * lenMul * rand(0.8, 1.25), 40, 4800),
+      sustain: clamp(ep.fs + rand(-0.1, 0.1), 0.0, 0.92),
+      release_ms: clamp(ep.r * 0.85 * lenMul, 40, 4800),
+    };
+    const env3 = {
+      delay_ms: Math.round(evo * rand(0, 320)),
+      attack_ms: clamp(120 + evo * 950, 10, 2200),
+      hold_ms: 0,
+      decay_ms: clamp(450 + evo * 1600, 80, 4000),
+      sustain: clamp(evo * 0.5, 0, 0.8),
+      release_ms: clamp(320 + evo * 900, 60, 3500),
+    };
+
+    // 4. LFOs driven by Evolving & Category
+    const isRhythmic = cat === 'Arp/Seq' || mood === 'Hypnotic' || mood === 'Acid';
+    const lfo1 = {
+      wave: pick(mood === 'Cyber' || cat === 'FX/Atmos' ? ['SampleHold', 'Saw', 'Square'] : ['Sine', 'Triangle']),
+      rate_hz: Number(clamp(isRhythmic ? rand(1.4, 5.5) : rand(0.08, 0.55) + (1 - evo) * 0.9, 0.06, 12).toFixed(2)),
+      sync_to_clock: isRhythmic,
+      sync_div: pick(isRhythmic ? ['Div1_4', 'Div1_8', 'Div1_16'] : ['Div2_1', 'Div1_1', 'Div1_2']),
+      delay_ms: cat === 'Lead' || cat === 'Strings' ? Math.round(rand(80, 340)) : 0,
+      key_sync: cat === 'Arp/Seq' || cat === 'Pluck',
+    };
+    const lfo2 = {
+      wave: pick(['Triangle', 'Sine', 'SampleHold']),
+      rate_hz: Number(clamp(rand(0.09, 0.65) + evo * 0.35, 0.06, 8).toFixed(2)),
+      sync_to_clock: false,
+      sync_div: pick(['Div4_1', 'Div2_1', 'Div1_2']),
+      delay_ms: 0,
+      key_sync: false,
+    };
+
+    // 5. 16-Slot Modulation Matrix (with E-MU Cord-to-Cord MIDI A-H!)
+    const mod_matrix = Array.from({ length: 16 }, () => ({ source: 'Off', amount: 0, dest: 'Off' }));
+    const autoCords = document.getElementById('chk-gen-cords').checked;
+    const primaryTarget = (cat === 'Pad' || cat === 'Choir' || cat === 'Drone' || genState.zplane === 'formant') ? 'FilterMorph' : 'FilterCutoff';
+    const secondaryTarget = primaryTarget === 'FilterMorph' ? 'FilterCutoff' : 'FilterMorph';
+
+    // C01: LFO 1 -> Primary Z-Plane Target (base depth scaled by Evolving)
+    mod_matrix[0] = { source: 'Lfo1', amount: Number(clamp(0.12 + evo * 0.62, 0.08, 0.85).toFixed(2)), dest: primaryTarget };
+    // C02: MIDI A -> Coord 01 (Cord-to-Cord depth control!)
+    if (autoCords) {
+      mod_matrix[1] = { source: 'MidiA', amount: 0.85, dest: 'Coord01' };
+    }
+    // C03: Env 2 -> Filter Cutoff / Morph contour
+    mod_matrix[2] = { source: 'Env2', amount: Number(clamp((cat === 'Pluck' || cat === 'Bass' || cat === 'Brass' ? 0.58 : 0.36) + bri * 0.25, 0.15, 0.90).toFixed(2)), dest: 'FilterCutoff' };
+    // C04: Velocity -> Filter Cutoff
+    mod_matrix[3] = { source: 'Velocity', amount: Number(clamp(0.28 + bri * 0.35, 0.15, 0.72).toFixed(2)), dest: 'FilterCutoff' };
+    // C05: Evolving LFO 2 -> Secondary / Pan movement
+    if (evo > 0.2) {
+      mod_matrix[4] = { source: 'Lfo2', amount: Number(clamp(evo * 0.58, 0.12, 0.75).toFixed(2)), dest: cat === 'Bass' ? secondaryTarget : 'Pan' };
+    }
+    // C06: Evolving Env 3 -> Filter Morph slow bloom
+    if (evo > 0.4) {
+      mod_matrix[5] = { source: 'Env3', amount: Number(clamp(evo * 0.68, 0.18, 0.85).toFixed(2)), dest: secondaryTarget };
+    }
+    // C07..C12: Instant MIDI B–H Performance Macros + ModWheel -> Coord 01
+    if (autoCords) {
+      mod_matrix[6] = { source: 'MidiB', amount: 0.85, dest: secondaryTarget };
+      mod_matrix[7] = { source: 'MidiC', amount: 0.78, dest: 'FilterResonance' };
+      mod_matrix[8] = { source: 'MidiD', amount: 0.75, dest: 'FilterDrive' };
+      mod_matrix[9] = { source: 'MidiE', amount: 0.65, dest: 'Lfo1Rate' };
+      mod_matrix[10] = { source: 'MidiF', amount: 0.55, dest: 'Coord05' };
+      mod_matrix[11] = { source: 'ModWheel', amount: 0.45, dest: 'Coord01' };
+      if (den > 0.5) {
+        mod_matrix[12] = { source: 'Aftertouch', amount: 0.42, dest: 'FilterMorph' };
+      }
+    }
+
+    const name = `${pick(GEN_NAME_ADJS[mood] || ['Z-Plane'])} ${pick(GEN_NAME_NOUNS[cat] || [cat])}`;
+
+    return {
+      name,
+      category: cat,
+      synth: {
+        use_samples: false,
+        waveform,
+        sub_level: Number(sub_level.toFixed(3)),
+        noise_level: Number(noise_level.toFixed(3)),
+        detune_cents: Number(detune_cents.toFixed(1)),
+        fm_amount: Number(fm_amount.toFixed(3)),
+        fm_ratio,
+      },
+      filter: {
+        enabled: true,
+        frame_a,
+        frame_b,
+        morph: Number(morph.toFixed(3)),
+        cutoff_hz,
+        resonance: Number(resonance.toFixed(3)),
+        drive: Number(drive.toFixed(3)),
+        poles,
+      },
+      env1,
+      env2,
+      env3,
+      lfo1,
+      lfo2,
+      mod_matrix,
+      zones: [],
+    };
+  }
+
+  function mutateCurrentProgram() {
+    if (!rackState) return buildGeneratedProgram();
+    const p = JSON.parse(JSON.stringify(rackState.channels[selectedCh].program));
+    const jit = (v, pct, lo, hi) => clamp(v * (1 + rand(-pct, pct)), lo, hi);
+    const jitAdd = (v, span, lo, hi) => clamp(v + rand(-span, span), lo, hi);
+
+    p.filter.cutoff_hz = Math.round(jit(p.filter.cutoff_hz, 0.24, 50, 17500));
+    p.filter.morph = Number(jitAdd(p.filter.morph, 0.28, -0.98, 0.98).toFixed(3));
+    p.filter.resonance = Number(jitAdd(p.filter.resonance, 0.14, 0.04, 0.90).toFixed(3));
+    p.filter.drive = Number(jitAdd(p.filter.drive, 0.14, 0.0, 0.94).toFixed(3));
+    p.synth.detune_cents = Number(jitAdd(p.synth.detune_cents, 4.5, 0, 48).toFixed(1));
+    p.synth.sub_level = Number(jitAdd(p.synth.sub_level, 0.12, 0, 1).toFixed(3));
+    if (p.synth.fm_amount > 0.01) p.synth.fm_amount = Number(jitAdd(p.synth.fm_amount, 0.14, 0, 0.95).toFixed(3));
+    p.env1.attack_ms = Number(jit(Math.max(1, p.env1.attack_ms), 0.2, 1, 2800).toFixed(1));
+    p.env1.release_ms = Number(jit(Math.max(20, p.env1.release_ms), 0.2, 30, 5500).toFixed(1));
+    p.lfo1.rate_hz = Number(jit(Math.max(0.06, p.lfo1.rate_hz), 0.22, 0.05, 16).toFixed(2));
+    p.mod_matrix.forEach((s) => {
+      if (s.source !== 'Off' && s.dest !== 'Off') {
+        s.amount = Number(jitAdd(s.amount, 0.14, -1, 1).toFixed(2));
+      }
+    });
+    const base = p.name.replace(/\s+v\d+$/i, '');
+    p.name = `${base} v${Math.floor(rand(2, 99))}`;
+    return p;
+  }
+
+  async function applyGeneratedProgram(prog, recordHistory = true) {
+    if (!rackState) return;
+    const keepZones = document.getElementById('chk-gen-keep-samples').checked;
+    if (IS_TAURI) {
+      try {
+        const snap = await invoke('channel_set_program', { channel: selectedCh, program: prog, keepZones });
+        rackState.channels[selectedCh] = snap;
+      } catch (err) {
+        showToast(`Preset apply failed: ${err}`, true);
+        return;
+      }
+    } else {
+      const existingZones = rackState.channels[selectedCh].program.zones || [];
+      if (keepZones && existingZones.length) {
+        prog.zones = existingZones;
+        prog.synth.use_samples = true;
+      }
+      rackState.channels[selectedCh].program = prog;
+    }
+
+    if (recordHistory) {
+      genState.history.unshift({
+        program: JSON.parse(JSON.stringify(rackState.channels[selectedCh].program)),
+        tag: `${genState.category.toUpperCase()} · ${genState.mood.toUpperCase()}`,
+      });
+      if (genState.history.length > 10) genState.history.pop();
+    }
+
+    syncAllViewsFromChannel();
+    syncGenView();
+    showToast(`Generated "${prog.name}" -> CH ${String(selectedCh + 1).padStart(2, '0')}`);
+
+    if (document.getElementById('chk-gen-audition').checked) {
+      auditionCurrentChannel();
+    }
+  }
+
+  function auditionCurrentChannel() {
+    if (!rackState) return;
+    const cat = (rackState.channels[selectedCh].program.category || '').toLowerCase();
+    const notes = cat.includes('bass') ? [36] : (cat.includes('lead') || cat.includes('arp') ? [60, 67] : [48, 55, 60, 64]);
+    const durMs = (cat.includes('pad') || cat.includes('drone') || cat.includes('choir') || cat.includes('strings')) ? 1100 : 480;
+    notes.forEach((n, idx) => {
+      setTimeout(() => {
+        if (IS_TAURI) {
+          invoke('channel_trigger_note', { channel: selectedCh, note: n, velocity: 104, noteOn: true });
+          setTimeout(() => invoke('channel_trigger_note', { channel: selectedCh, note: n, velocity: 0, noteOn: false }), durMs);
+        } else {
+          browserTriggerNote(selectedCh, n, 102, false);
+        }
+      }, idx * 28);
+    });
+  }
+
+  function syncGenView() {
+    if (!rackState) return;
+    const ch = rackState.channels[selectedCh];
+    const p = ch.program;
+    document.getElementById('gen-target-ch').textContent = `CH ${String(selectedCh + 1).padStart(2, '0')}`;
+    document.getElementById('gen-patch-name').textContent = p.name.toUpperCase();
+    document.getElementById('gen-patch-tag').textContent = `${(p.category || 'SYNTH').toUpperCase()} · ${genState.mood.toUpperCase()}`;
+    document.getElementById('gen-meta-osc').textContent = `${p.synth.use_samples ? 'SAMPLE' : p.synth.waveform} | DET ${p.synth.detune_cents.toFixed(0)}ct | SUB ${Math.round(p.synth.sub_level * 100)}%`;
+    const fA = (FILTER_MODELS.find((m) => m[0] === p.filter.frame_a) || [p.filter.frame_a, p.filter.frame_a])[1];
+    const fB = (FILTER_MODELS.find((m) => m[0] === p.filter.frame_b) || [p.filter.frame_b, p.filter.frame_b])[1];
+    document.getElementById('gen-meta-flt').textContent = `${fA}->${fB} (${fmtHz(p.filter.cutoff_hz)})`;
+    document.getElementById('gen-meta-env').textContent = `A:${Math.round(p.env1.attack_ms)}ms D:${Math.round(p.env1.decay_ms)}ms R:${Math.round(p.env1.release_ms)}ms`;
+    const activeCords = (p.mod_matrix || []).filter((s) => s.source !== 'Off' && s.dest !== 'Off');
+    const c2c = activeCords.filter((s) => s.dest.startsWith('Coord')).length;
+    document.getElementById('gen-meta-mod').textContent = `${activeCords.length} ACTIVE (${c2c} CORD-TO-CORD)`;
+
+    drawZPlaneCanvas('gen-filter-canvas', false);
+
+    const histEl = document.getElementById('gen-history');
+    document.getElementById('gen-hist-count').textContent = String(genState.history.length);
+    if (!genState.history.length) {
+      histEl.innerHTML = `<div style="padding:8px 10px;color:var(--text-2);font-family:var(--font-mono);font-size:10px;">Select Category, Mood &amp; Evolving depth, then press GENERATE PATCH.</div>`;
+    } else {
+      histEl.innerHTML = genState.history.map((item, i) => `
+        <div class="gen-hist-row${item.program.name === p.name ? ' current' : ''}" data-gh="${i}">
+          <span>${String(i + 1).padStart(2, '0')} &nbsp; ${item.program.name}</span>
+          <span style="color:var(--text-2);font-size:9px;">${item.tag}</span>
+        </div>
+      `).join('');
+      histEl.querySelectorAll('.gen-hist-row').forEach((row) => {
+        row.addEventListener('click', () => {
+          const item = genState.history[parseInt(row.dataset.gh, 10)];
+          if (item) applyGeneratedProgram(JSON.parse(JSON.stringify(item.program)), false);
+        });
+      });
+    }
+  }
+
+  function initPresetGenerator() {
+    const catGrid = document.getElementById('gen-cat-grid');
+    catGrid.innerHTML = GEN_CATEGORIES.map((c) => `<button class="gen-chip${c === genState.category ? ' active' : ''}" data-gcat="${c}">${c.toUpperCase()}</button>`).join('');
+    catGrid.querySelectorAll('.gen-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        genState.category = btn.dataset.gcat;
+        document.getElementById('gen-cat-lbl').textContent = genState.category.toUpperCase();
+        catGrid.querySelectorAll('.gen-chip').forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    const moodGrid = document.getElementById('gen-mood-grid');
+    moodGrid.innerHTML = GEN_MOODS.map((m) => `<button class="gen-chip mood${m === genState.mood ? ' active' : ''}" data-gmood="${m}">${m.toUpperCase()}</button>`).join('');
+    moodGrid.querySelectorAll('.gen-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        genState.mood = btn.dataset.gmood;
+        document.getElementById('gen-mood-lbl').textContent = genState.mood.toUpperCase();
+        moodGrid.querySelectorAll('.gen-chip').forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    const bindSlider = (id, lblId, key) => {
+      document.getElementById(id).addEventListener('input', (e) => {
+        genState[key] = parseFloat(e.target.value);
+        document.getElementById(lblId).textContent = `${Math.round(genState[key] * 100)}%`;
+      });
+    };
+    bindSlider('rng-gen-evolving', 'val-gen-evolving', 'evolving');
+    bindSlider('rng-gen-bright', 'val-gen-bright', 'brightness');
+    bindSlider('rng-gen-grit', 'val-gen-grit', 'grit');
+    bindSlider('rng-gen-density', 'val-gen-density', 'density');
+    bindSlider('rng-gen-envlen', 'val-gen-envlen', 'envLen');
+    document.getElementById('sel-gen-zplane').addEventListener('change', (e) => { genState.zplane = e.target.value; });
+
+    document.getElementById('btn-gen-surprise').addEventListener('click', () => {
+      genState.category = pick(GEN_CATEGORIES);
+      genState.mood = pick(GEN_MOODS);
+      genState.zplane = pick(['auto', 'analog', 'formant', 'acid', 'metallic', 'air']);
+      genState.evolving = Number(rand(0.15, 0.95).toFixed(2));
+      genState.brightness = Number(rand(0.2, 0.9).toFixed(2));
+      genState.grit = Number(rand(0.15, 0.85).toFixed(2));
+      genState.density = Number(rand(0.2, 0.92).toFixed(2));
+      genState.envLen = Number(rand(0.2, 0.9).toFixed(2));
+
+      document.getElementById('gen-cat-lbl').textContent = genState.category.toUpperCase();
+      document.getElementById('gen-mood-lbl').textContent = genState.mood.toUpperCase();
+      catGrid.querySelectorAll('.gen-chip').forEach((b) => b.classList.toggle('active', b.dataset.gcat === genState.category));
+      moodGrid.querySelectorAll('.gen-chip').forEach((b) => b.classList.toggle('active', b.dataset.gmood === genState.mood));
+      document.getElementById('sel-gen-zplane').value = genState.zplane;
+      document.getElementById('rng-gen-evolving').value = String(genState.evolving);
+      document.getElementById('val-gen-evolving').textContent = `${Math.round(genState.evolving * 100)}%`;
+      document.getElementById('rng-gen-bright').value = String(genState.brightness);
+      document.getElementById('val-gen-bright').textContent = `${Math.round(genState.brightness * 100)}%`;
+      document.getElementById('rng-gen-grit').value = String(genState.grit);
+      document.getElementById('val-gen-grit').textContent = `${Math.round(genState.grit * 100)}%`;
+      document.getElementById('rng-gen-density').value = String(genState.density);
+      document.getElementById('val-gen-density').textContent = `${Math.round(genState.density * 100)}%`;
+      document.getElementById('rng-gen-envlen').value = String(genState.envLen);
+      document.getElementById('val-gen-envlen').textContent = `${Math.round(genState.envLen * 100)}%`;
+
+      applyGeneratedProgram(buildGeneratedProgram(), true);
+    });
+
+    document.getElementById('btn-gen-create').addEventListener('click', () => applyGeneratedProgram(buildGeneratedProgram(), true));
+    document.getElementById('btn-gen-mutate').addEventListener('click', () => applyGeneratedProgram(mutateCurrentProgram(), true));
+    document.getElementById('btn-gen-audition').addEventListener('click', () => auditionCurrentChannel());
+    document.getElementById('btn-gen-save').addEventListener('click', () => openSaveModal('bank'));
+  }
+
+  // ==================== SY.CORE Z-16 HARDWARE SPLASH SCREEN ====================
+  const SPLASH_SKIP_KEY = 'sycore_z16_skip_splash';
+  const SPLASH_STAGES = [
+    '128-Voice Polyphonic Core',
+    '12-Pole Z-Plane Morph Bank',
+    '16-Slot Cord Mod Matrix',
+    '8-Bus Multi-Out Mixer',
+    'Bank & E4B / MIDI Router Ready',
+  ];
+  let splashOpen = false;
+  let splashExiting = false;
+  let splashScopeRaf = 0;
+  let splashCalRaf = 0;
+
+  function readSplashSkipPref() {
+    try { return localStorage.getItem(SPLASH_SKIP_KEY) === 'true'; }
+    catch (_) { return false; }
+  }
+
+  function startSplashCalibration() {
+    cancelAnimationFrame(splashCalRaf);
+    const stageEl = document.getElementById('splash-cal-stage');
+    const pctEl = document.getElementById('splash-cal-pct');
+    const fillEl = document.getElementById('splash-cal-fill');
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      stageEl.textContent = SPLASH_STAGES[SPLASH_STAGES.length - 1];
+      pctEl.textContent = '100%';
+      fillEl.style.width = '100%';
+      return;
+    }
+    const start = performance.now();
+    const duration = 1250;
+    const tick = (now) => {
+      if (!splashOpen) return;
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const pct = Math.round(12 + eased * 88);
+      const idx = Math.min(SPLASH_STAGES.length - 1, Math.floor(eased * SPLASH_STAGES.length));
+      stageEl.textContent = SPLASH_STAGES[idx];
+      pctEl.textContent = `${pct}%`;
+      fillEl.style.width = `${pct}%`;
+      if (t < 1) splashCalRaf = requestAnimationFrame(tick);
+    };
+    splashCalRaf = requestAnimationFrame(tick);
+  }
+
+  function startSplashScope() {
+    cancelAnimationFrame(splashScopeRaf);
+    const canvas = document.getElementById('splash-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let phase = 0;
+
+    const render = () => {
+      if (!splashOpen) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = canvas.getBoundingClientRect();
+      const w = Math.max(260, Math.round(rect.width));
+      const h = Math.max(150, Math.round(rect.height));
+      if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+      }
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      // Deep OLED obsidian background
+      ctx.fillStyle = '#05070a';
+      ctx.fillRect(0, 0, w, h);
+
+      // Precision calibrated graticule
+      ctx.strokeStyle = 'rgba(255, 158, 0, 0.08)';
+      ctx.lineWidth = 1;
+      for (let i = 1; i < 8; i++) {
+        const x = Math.round((w / 8) * i) + 0.5;
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      }
+      for (let j = 1; j < 4; j++) {
+        const y = Math.round((h / 4) * j) + 0.5;
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+
+      // Center zero-crossing axis with ticks
+      const midY = h / 2;
+      ctx.strokeStyle = 'rgba(255, 158, 0, 0.16)';
+      ctx.beginPath(); ctx.moveTo(0, midY); ctx.lineTo(w, midY); ctx.stroke();
+      for (let t = 0; t <= 32; t++) {
+        const x = (w / 32) * t;
+        ctx.beginPath(); ctx.moveTo(x, midY - 3); ctx.lineTo(x, midY + 3); ctx.stroke();
+      }
+
+      // Secondary cyan Z-Plane morph spectral formant curve
+      const morphT = 0.5 + 0.5 * Math.sin(phase * 0.55);
+      ctx.save();
+      ctx.shadowColor = 'rgba(20, 241, 178, 0.55)';
+      ctx.shadowBlur = 10;
+      ctx.strokeStyle = 'rgba(20, 241, 178, 0.72)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 2) {
+        const nx = x / w;
+        const p1 = Math.exp(-Math.pow((nx - (0.28 + morphT * 0.14)) / 0.09, 2)) * (h * 0.24);
+        const p2 = Math.exp(-Math.pow((nx - (0.64 - morphT * 0.12)) / 0.07, 2)) * (h * 0.20);
+        const notch = Math.exp(-Math.pow((nx - (0.47 + morphT * 0.05)) / 0.05, 2)) * (h * 0.16);
+        const roll = nx > 0.72 ? Math.pow((nx - 0.72) / 0.28, 2) * (h * 0.34) : 0;
+        const y = h * 0.56 - p1 - p2 + notch + roll;
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      // Primary warm phosphor amber harmonic waveform
+      ctx.save();
+      ctx.shadowColor = 'rgba(255, 158, 0, 0.72)';
+      ctx.shadowBlur = 12;
+      ctx.strokeStyle = '#ff9e00';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      const amp = h * 0.30;
+      for (let x = 0; x <= w; x += 1.5) {
+        const nx = x / w;
+        const env = 0.25 + 0.75 * Math.sin(nx * Math.PI);
+        const f1 = Math.sin(nx * Math.PI * 3.5 + phase);
+        const f2 = 0.44 * Math.sin(nx * Math.PI * 5.25 + phase * 1.52 + 0.6);
+        const f3 = 0.20 * Math.sin(nx * Math.PI * 9.0 - phase * 0.65);
+        const y = midY + (f1 + f2 + f3) * amp * 0.66 * env;
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255, 224, 155, 0.8)';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.restore();
+
+      if (!reduced) {
+        phase += 0.024;
+        splashScopeRaf = requestAnimationFrame(render);
+      }
+    };
+    splashScopeRaf = requestAnimationFrame(render);
+  }
+
+  function openSplashScreen() {
+    const el = document.getElementById('splash-screen');
+    if (!el) return;
+    splashExiting = false;
+    splashOpen = true;
+    document.getElementById('chk-splash-skip').checked = readSplashSkipPref();
+    document.getElementById('splash-runtime-lbl').textContent = IS_TAURI ? 'Native Rust cpal / midir' : 'Web Audio / Preview Engine';
+    el.classList.remove('exiting');
+    el.classList.add('open');
+    startSplashCalibration();
+    startSplashScope();
+  }
+
+  function dismissSplashScreen() {
+    if (!splashOpen || splashExiting) return;
+    splashExiting = true;
+    const skip = document.getElementById('chk-splash-skip').checked;
+    try { localStorage.setItem(SPLASH_SKIP_KEY, skip ? 'true' : 'false'); } catch (_) {}
+    const el = document.getElementById('splash-screen');
+    el.classList.add('exiting');
+    setTimeout(() => {
+      splashOpen = false;
+      splashExiting = false;
+      cancelAnimationFrame(splashScopeRaf);
+      cancelAnimationFrame(splashCalRaf);
+      el.classList.remove('open', 'exiting');
+    }, 350);
+  }
+
+  function initSplashScreen() {
+    const bgImg = document.getElementById('splash-bg-img');
+    if (bgImg) bgImg.addEventListener('error', () => { bgImg.style.display = 'none'; });
+
+    document.getElementById('btn-splash-power').addEventListener('click', dismissSplashScreen);
+    document.getElementById('btn-brand-splash').addEventListener('click', openSplashScreen);
+    window.addEventListener('keydown', (e) => {
+      if (!splashOpen) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        if (e.target && e.target.tagName === 'INPUT') return;
+        e.preventDefault();
+        dismissSplashScreen();
+      }
+    });
+
+    if (!readSplashSkipPref()) {
+      openSplashScreen();
+    }
+  }
+
   // ==================== BOOT ====================
   async function boot() {
+    initSplashScreen();
     buildOledMeters();
     buildMainKnobs();
     initSelectorsAndEnvLfo();
+    initPresetGenerator();
     wireEvents();
 
     if (IS_TAURI) {
