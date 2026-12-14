@@ -545,6 +545,40 @@ impl BankManager {
         Ok(dest_path.to_string_lossy().to_string())
     }
 
+    pub fn export_bank_compact_to_path(
+        &self,
+        bank_id: &str,
+        dest_path: &Path,
+    ) -> Result<String, String> {
+        #[derive(Serialize)]
+        struct CompactPresetEntry {
+            pc: usize,
+            name: String,
+            category: String,
+        }
+
+        let bank = self.read_bank_by_id(bank_id)?;
+        let entries: Vec<CompactPresetEntry> = bank
+            .presets
+            .iter()
+            .enumerate()
+            .map(|(idx, prog)| CompactPresetEntry {
+                pc: idx,
+                name: prog.name.clone(),
+                category: if prog.category.trim().is_empty() {
+                    "User".to_string()
+                } else {
+                    prog.category.clone()
+                },
+            })
+            .collect();
+        let json = serde_json::to_string_pretty(&entries)
+            .map_err(|e| format!("Failed to serialize compact bank export: {}", e))?;
+        fs::write(dest_path, json)
+            .map_err(|e| format!("Failed to write compact bank export: {}", e))?;
+        Ok(dest_path.to_string_lossy().to_string())
+    }
+
     pub fn import_bank_from_path(
         &mut self,
         src_path: &Path,

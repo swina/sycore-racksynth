@@ -845,6 +845,41 @@ async fn bank_export_dialog(
 }
 
 #[tauri::command]
+async fn bank_export_compact_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    bank_id: String,
+) -> Result<Option<String>, String> {
+    let default_dir = state.bank.lock().unwrap().banks_dir.clone();
+    let default_name = format!("{}_list.json", bank_id.replace(' ', "_"));
+    let app_clone = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app_clone
+            .dialog()
+            .file()
+            .set_directory(default_dir)
+            .set_file_name(default_name)
+            .add_filter("Compact Preset List (.json)", &["json"])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|e| format!("Dialog error: {}", e))?;
+
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path_buf = file_path
+        .into_path()
+        .map_err(|e| format!("Invalid export path: {}", e))?;
+    let exported = state
+        .bank
+        .lock()
+        .unwrap()
+        .export_bank_compact_to_path(&bank_id, &path_buf)?;
+    Ok(Some(exported))
+}
+
+#[tauri::command]
 async fn bank_import_dialog(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1180,6 +1215,7 @@ pub fn run() {
             bank_category_rename,
             bank_category_delete,
             bank_export_dialog,
+            bank_export_compact_dialog,
             bank_import_dialog,
             preset_load_to_channel,
             preset_load_json_dialog,

@@ -2849,6 +2849,7 @@ select:focus, input:focus { border-color: var(--amber); }
           <button id="btn-bank-import" class="hw-btn">IMPORT BANK</button>
           <button id="btn-bank-merge-json" class="hw-btn">MERGE .JSON</button>
           <button id="btn-bank-export" class="hw-btn active">EXPORT BANK</button>
+          <button id="btn-bank-export-compact" class="hw-btn" title="Export compact JSON list [{ pc, name, category }]">EXPORT LIST</button>
           <button id="btn-bank-delete" class="hw-btn danger">DEL BANK</button>
         </div>
         <div id="bank-new-bar" class="bank-inline-box">
@@ -6315,6 +6316,35 @@ select:focus, input:focus { border-color: var(--amber); }
         a.remove();
         URL.revokeObjectURL(url);
         showToast(`Exported "${b.name}" (${b.presets.length} presets)`);
+      }
+    });
+
+    document.getElementById('btn-bank-export-compact').addEventListener('click', async () => {
+      const bankId = rackState.active_bank_id;
+      if (IS_TAURI) {
+        try {
+          const out = await invoke('bank_export_compact_dialog', { bankId });
+          if (out) showToast(`Compact bank list exported to ${out}`);
+        } catch (err) { showToast(String(err), true); }
+      } else {
+        const b = previewBanks[bankId];
+        if (!b) return;
+        const compact = b.presets.map((p, idx) => ({
+          pc: idx,
+          name: p.name,
+          category: (p.category && p.category.trim()) ? p.category : 'User',
+        }));
+        const payload = JSON.stringify(compact, null, 2);
+        const blob = new Blob([payload], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${b.id}_list.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast(`Exported compact list "${b.name}" (${compact.length} presets)`);
       }
     });
 
