@@ -228,7 +228,7 @@ impl MidiRouter {
                                 ch_num,
                                 "PB",
                                 raw_hex,
-                                format!("Pitch Bend {:+d} ({:+.0}%)", raw14 - 8192, norm * 100.0),
+                                format!("Pitch Bend {:+} ({:+.0}%)", raw14 - 8192, norm * 100.0),
                             );
                         }
                         0xD0 if msg.len() >= 2 => {
@@ -279,7 +279,7 @@ impl MidiRouter {
                                 telemetry.push_midi_log(
                                     ch_num,
                                     "BANK",
-                                    raw_hex,
+                                    raw_hex.clone(),
                                     format!("Bank Select MSB (CC#00) = {}", val_u7),
                                 );
                             } else if cc == 32 {
@@ -287,7 +287,7 @@ impl MidiRouter {
                                 telemetry.push_midi_log(
                                     ch_num,
                                     "BANK",
-                                    raw_hex,
+                                    raw_hex.clone(),
                                     format!("Bank Select LSB (CC#32) = {}", val_u7),
                                 );
                             }
