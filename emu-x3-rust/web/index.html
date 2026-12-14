@@ -1270,12 +1270,14 @@ select:focus, input:focus { border-color: var(--amber); }
 .modal-backdrop { position: fixed; inset: 0; background: rgba(4, 6, 9, 0.84); display: none; align-items: center; justify-content: center; z-index: 900; }
 .modal-backdrop.open { display: flex; }
 .modal-card { background: #12171e; border: 1px solid var(--amber); width: 580px; max-width: 92vw; max-height: 82vh; display: flex; flex-direction: column; border-radius: 4px; box-shadow: 0 12px 40px rgba(0,0,0,0.85); }
+.modal-card.modal-wide { width: 940px; max-width: 96vw; max-height: 90vh; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: #0b0e13; border-bottom: 1px solid #252f3d; }
 .modal-title { font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--amber-bright); }
-.modal-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+.modal-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; flex: 1; min-height: 0; }
 .modal-list { border: 1px solid #222c38; background: #05070a; max-height: 290px; overflow-y: auto; }
 .modal-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid #18202a; font-family: var(--font-mono); font-size: 11px; }
 .modal-row:hover { background: #141a22; }
+.modal-row.selected { background: rgba(255,159,28,0.12); border-bottom-color: rgba(255,159,28,0.28); }
 .modal-row-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
 .modal-row-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 9px 14px; border-top: 1px solid #252f3d; background: #0b0e13; }
@@ -1285,6 +1287,19 @@ select:focus, input:focus { border-color: var(--amber); }
 .bank-inline-box { display: none; align-items: center; gap: 6px; padding-top: 6px; border-top: 1px solid #1d2632; }
 .bank-inline-box.open { display: flex; }
 .bank-inline-box input { flex: 1; }
+.bank-tools-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 8px; }
+.bank-filter-bar, .bank-bulk-bar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 7px 9px; background: #090d12; border: 1px solid #222c38; border-radius: 3px;
+}
+.bank-filter-bar input[type="text"] { flex: 1; min-width: 165px; font-family: var(--font-mono); font-size: 11px; }
+.bank-filter-bar select { min-width: 155px; font-family: var(--font-mono); font-size: 11px; color: var(--phosphor); }
+.bank-bulk-bar select { flex: 1; min-width: 145px; font-family: var(--font-mono); font-size: 11px; color: var(--amber-bright); }
+.bank-filter-hint { font-family: var(--font-mono); font-size: 9px; color: var(--amber); letter-spacing: 0.04em; }
+.cat-tag {
+  font-size: 9px; padding: 1px 6px; border: 1px solid #2b3848; border-radius: 2px;
+  color: var(--cyan); background: rgba(56,189,248,0.08); flex-shrink: 0;
+}
 .e4b-sel-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-family: var(--font-mono); font-size: 10px; color: var(--text-1); }
 .e4b-merge-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px 11px; background: #0a0f14; border: 1px solid var(--phosphor-dim); border-radius: 3px; }
 .e4b-merge-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -2520,7 +2535,7 @@ select:focus, input:focus { border-color: var(--amber); }
 
 <!-- MODAL: BANK & PRESET MANAGER / IMPORTER -->
 <div id="modal-loader" class="modal-backdrop">
-  <div class="modal-card" style="width:720px;">
+  <div class="modal-card modal-wide">
     <div class="modal-head">
       <span id="modal-loader-title" class="modal-title">BANK &amp; PRESET MANAGER — CH 01</span>
       <button id="btn-close-loader" class="hw-btn" style="padding:3px 9px;">CLOSE</button>
@@ -2560,11 +2575,31 @@ select:focus, input:focus { border-color: var(--amber); }
         <button id="btn-ml-save-to-bank" class="hw-btn phosphor">SAVE CH &rarr; BANK</button>
       </div>
 
-      <div style="display:flex;align-items:center;justify-content:space-between;">
-        <div id="lbl-bank-presets-head" class="silk-lbl" style="text-align:left;">PRESETS IN ACTIVE BANK</div>
-        <span id="lbl-bank-preset-count" class="mono" style="font-size:10px;color:var(--phosphor);">0 PRESETS</span>
+      <div class="bank-tools-grid">
+        <div class="bank-filter-bar">
+          <input id="inp-bank-search" type="text" placeholder="Find preset (min 3 chars)..." autocomplete="off" />
+          <button id="btn-bank-search-clear" class="hw-btn" title="Clear search &amp; category filter" style="padding:3px 7px;">&times;</button>
+          <select id="sel-bank-cat-filter" title="Filter presets by Category"></select>
+        </div>
+        <div class="bank-bulk-bar">
+          <button id="btn-bank-sel-vis" class="hw-btn" style="padding:3px 7px;">SEL VISIBLE</button>
+          <button id="btn-bank-sel-none" class="hw-btn" style="padding:3px 7px;">NONE</button>
+          <select id="sel-bank-assign-cat" title="Category to assign to selected presets"></select>
+          <button id="btn-bank-assign-cat" class="hw-btn active" style="padding:3px 9px;" disabled>ASSIGN CAT</button>
+        </div>
       </div>
-      <div id="modal-preset-list" class="modal-list" style="max-height:260px;"></div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div id="lbl-bank-presets-head" class="silk-lbl" style="text-align:left;">PRESETS IN ACTIVE BANK</div>
+          <span id="lbl-bank-filter-hint" class="bank-filter-hint"></span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span id="lbl-bank-sel-count" class="mono" style="font-size:10px;color:var(--amber-bright);">0 SELECTED</span>
+          <span id="lbl-bank-preset-count" class="mono" style="font-size:10px;color:var(--phosphor);">0 PRESETS</span>
+        </div>
+      </div>
+      <div id="modal-preset-list" class="modal-list" style="min-height:280px;max-height:460px;flex:1;"></div>
     </div>
   </div>
 </div>
@@ -4325,6 +4360,40 @@ select:focus, input:focus { border-color: var(--amber); }
       .replace(/"/g, '&quot;');
   }
 
+  const BANK_ASSIGN_CATEGORIES = [
+    'Pad', 'Lead', 'Bass', 'Keys', 'Electric Piano', 'Piano',
+    'Pluck', 'Drone', 'Arp/Seq', 'Brass', 'Choir', 'Strings',
+    'FX/Atmos', 'Metallic', 'Organ', 'Guitar', 'Drum/Perc', 'E4B', 'User',
+  ];
+  let bankFilterQuery = '';
+  let bankFilterCat = '__all__';
+  let bankSelectedIndices = new Set();
+  let bankLastVisibleIndices = [];
+  let bankLastClickedIdx = null;
+
+  function updateBankSelectionBar() {
+    const count = bankSelectedIndices.size;
+    const lbl = document.getElementById('lbl-bank-sel-count');
+    const btn = document.getElementById('btn-bank-assign-cat');
+    if (lbl) lbl.textContent = `${count} SELECTED`;
+    if (btn) {
+      btn.disabled = count === 0;
+      btn.style.opacity = count === 0 ? '0.45' : '1';
+      btn.textContent = count > 0 ? `ASSIGN CAT (${count})` : 'ASSIGN CAT';
+    }
+  }
+
+  function resetBankFilterAndSelection() {
+    bankFilterQuery = '';
+    bankFilterCat = '__all__';
+    bankSelectedIndices.clear();
+    bankLastClickedIdx = null;
+    const inp = document.getElementById('inp-bank-search');
+    if (inp) inp.value = '';
+    const sel = document.getElementById('sel-bank-cat-filter');
+    if (sel) sel.value = '__all__';
+  }
+
   function renderBankManagerModal() {
     document.getElementById('modal-loader-title').textContent = `BANK & PRESET MANAGER — TARGET CH ${String(loaderTargetCh + 1).padStart(2, '0')}`;
     const banks = rackState.banks || [];
@@ -4342,30 +4411,129 @@ select:focus, input:focus { border-color: var(--amber); }
     delBtn.style.opacity = delBtn.disabled ? '0.42' : '1';
     document.getElementById('bank-del-confirm-bar').classList.remove('open');
 
+    // Prune any selected indices outside current bank bounds
+    const maxIdx = rackState.presets.length;
+    for (const idx of [...bankSelectedIndices]) {
+      if (idx < 0 || idx >= maxIdx) bankSelectedIndices.delete(idx);
+    }
+
+    // Populate Category Filter selector from categories present in active bank
+    const catCounts = new Map();
+    for (const pr of rackState.presets) {
+      const c = (pr.category || 'User').trim() || 'User';
+      catCounts.set(c, (catCounts.get(c) || 0) + 1);
+    }
+    const sortedCats = [...catCounts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+    const catFilterSel = document.getElementById('sel-bank-cat-filter');
+    catFilterSel.innerHTML =
+      `<option value="__all__">All Categories (${rackState.presets.length})</option>` +
+      sortedCats.map(([c, n]) => `<option value="${escapeHtml(c)}">${escapeHtml(c)} (${n})</option>`).join('');
+    if (bankFilterCat !== '__all__' && !catCounts.has(bankFilterCat)) {
+      bankFilterCat = '__all__';
+    }
+    catFilterSel.value = bankFilterCat;
+
+    // Populate Assign Category selector once (or preserve selection)
+    const assignSel = document.getElementById('sel-bank-assign-cat');
+    if (!assignSel.options.length) {
+      assignSel.innerHTML = BANK_ASSIGN_CATEGORIES
+        .map((c) => `<option value="${escapeHtml(c)}">Set: ${escapeHtml(c)}</option>`)
+        .join('');
+    }
+
+    // Apply Category Filter + Min-3-Char Search Filter
+    const trimmedQ = bankFilterQuery.trim();
+    const searchActive = trimmedQ.length >= 3;
+    const qLower = trimmedQ.toLowerCase();
+    const hintEl = document.getElementById('lbl-bank-filter-hint');
+    if (trimmedQ.length > 0 && trimmedQ.length < 3) {
+      const rem = 3 - trimmedQ.length;
+      hintEl.textContent = `TYPE ${rem} MORE CHAR${rem === 1 ? '' : 'S'} TO FILTER`;
+    } else if (searchActive || bankFilterCat !== '__all__') {
+      hintEl.textContent = 'FILTER ACTIVE';
+    } else {
+      hintEl.textContent = '';
+    }
+
+    const filtered = rackState.presets.filter((pr) => {
+      const cat = (pr.category || 'User').trim() || 'User';
+      if (bankFilterCat !== '__all__' && cat.toLowerCase() !== bankFilterCat.toLowerCase()) {
+        return false;
+      }
+      if (searchActive) {
+        const hay = `${pr.name || ''} ${cat}`.toLowerCase();
+        if (!hay.includes(qLower)) return false;
+      }
+      return true;
+    });
+    bankLastVisibleIndices = filtered.map((pr) => pr.index);
+
     document.getElementById('lbl-bank-presets-head').textContent =
       `PRESETS IN "${(activeBank ? activeBank.name : 'BANK').toUpperCase()}" (MIDI PC 000–${String(Math.max(0, rackState.presets.length - 1)).padStart(3, '0')})`;
-    document.getElementById('lbl-bank-preset-count').textContent = `${rackState.presets.length} PRESETS`;
+    document.getElementById('lbl-bank-preset-count').textContent =
+      filtered.length === rackState.presets.length
+        ? `${rackState.presets.length} PRESETS`
+        : `${filtered.length} / ${rackState.presets.length} SHOWN`;
+    updateBankSelectionBar();
 
     const list = document.getElementById('modal-preset-list');
     if (!rackState.presets.length) {
       list.innerHTML = `<div class="modal-row" style="color:var(--text-2);justify-content:center;">Empty Bank — click "SAVE CH &rarr; BANK", "IMPORT .E4B", or "MERGE .JSON" to add presets</div>`;
       return;
     }
+    if (!filtered.length) {
+      list.innerHTML = `<div class="modal-row" style="color:var(--text-2);justify-content:center;">No presets match current search / category filter</div>`;
+      return;
+    }
 
-    list.innerHTML = rackState.presets.map((pr) => `
-      <div class="modal-row">
-        <div class="modal-row-left">
-          <span style="color:var(--amber);">PC ${String(pr.index).padStart(3, '0')}</span>
+    list.innerHTML = filtered.map((pr) => {
+      const checked = bankSelectedIndices.has(pr.index);
+      return `
+      <div class="modal-row${checked ? ' selected' : ''}" data-row-pidx="${pr.index}">
+        <label class="modal-row-left" style="cursor:pointer;">
+          <input type="checkbox" class="bank-pr-chk" data-chk-pidx="${pr.index}" ${checked ? 'checked' : ''} />
+          <span style="color:var(--amber);flex-shrink:0;">PC ${String(pr.index).padStart(3, '0')}</span>
           <span style="color:var(--text-0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(pr.name)}</span>
-          <span style="color:var(--text-2);">[${escapeHtml(pr.category)}]</span>
+          <span class="cat-tag">${escapeHtml(pr.category || 'User')}</span>
           ${pr.zone_count > 0 ? `<span class="zone-tag">${pr.zone_count}Z</span>` : ''}
-        </div>
+        </label>
         <div class="modal-row-actions">
           <button class="hw-btn phosphor" data-pidx="${pr.index}" style="padding:3px 9px;">LOAD</button>
           <button class="hw-btn danger" data-del-pidx="${pr.index}" title="Remove preset from bank" style="padding:3px 7px;">&times;</button>
         </div>
-      </div>
-    `).join('');
+      </div>`;
+    }).join('');
+
+    list.querySelectorAll('.bank-pr-chk').forEach((chk) => {
+      chk.addEventListener('click', (e) => {
+        const pidx = parseInt(chk.dataset.chkPidx, 10);
+        const want = chk.checked;
+        if (e.shiftKey && bankLastClickedIdx !== null) {
+          const posA = bankLastVisibleIndices.indexOf(bankLastClickedIdx);
+          const posB = bankLastVisibleIndices.indexOf(pidx);
+          if (posA >= 0 && posB >= 0) {
+            const lo = Math.min(posA, posB);
+            const hi = Math.max(posA, posB);
+            for (let k = lo; k <= hi; k++) {
+              const targetIdx = bankLastVisibleIndices[k];
+              if (want) bankSelectedIndices.add(targetIdx);
+              else bankSelectedIndices.delete(targetIdx);
+              const box = list.querySelector(`.bank-pr-chk[data-chk-pidx="${targetIdx}"]`);
+              const row = list.querySelector(`.modal-row[data-row-pidx="${targetIdx}"]`);
+              if (box) box.checked = want;
+              if (row) row.classList.toggle('selected', want);
+            }
+          }
+        } else {
+          if (want) bankSelectedIndices.add(pidx);
+          else bankSelectedIndices.delete(pidx);
+          const row = chk.closest('.modal-row');
+          if (row) row.classList.toggle('selected', want);
+        }
+        bankLastClickedIdx = pidx;
+        updateBankSelectionBar();
+      });
+    });
 
     list.querySelectorAll('button[data-pidx]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -4379,6 +4547,7 @@ select:focus, input:focus { border-color: var(--amber); }
       btn.addEventListener('click', async () => {
         const pidx = parseInt(btn.dataset.delPidx, 10);
         const bankId = rackState.active_bank_id;
+        bankSelectedIndices.clear();
         if (IS_TAURI) {
           try {
             rackState = await invoke('bank_remove_preset', { bankId, presetIndex: pidx });
@@ -4401,6 +4570,8 @@ select:focus, input:focus { border-color: var(--amber); }
     loaderTargetCh = chIdx;
     document.getElementById('bank-new-bar').classList.remove('open');
     document.getElementById('bank-del-confirm-bar').classList.remove('open');
+    bankSelectedIndices.clear();
+    bankLastClickedIdx = null;
     renderBankManagerModal();
     document.getElementById('modal-loader').classList.add('open');
   }
@@ -5125,6 +5296,7 @@ select:focus, input:focus { border-color: var(--amber); }
     document.getElementById('btn-close-loader').addEventListener('click', () => document.getElementById('modal-loader').classList.remove('open'));
     document.getElementById('sel-active-bank').addEventListener('change', async (e) => {
       const bankId = e.target.value;
+      resetBankFilterAndSelection();
       if (IS_TAURI) {
         try {
           rackState = await invoke('bank_select', { bankId });
@@ -5137,6 +5309,59 @@ select:focus, input:focus { border-color: var(--amber); }
         renderBankManagerModal();
         syncMainPanel();
         showToast(`Active bank: ${previewBanks[bankId]?.name || bankId}`);
+      }
+    });
+
+    document.getElementById('inp-bank-search').addEventListener('input', (e) => {
+      bankFilterQuery = e.target.value || '';
+      renderBankManagerModal();
+    });
+    document.getElementById('btn-bank-search-clear').addEventListener('click', () => {
+      bankFilterQuery = '';
+      bankFilterCat = '__all__';
+      document.getElementById('inp-bank-search').value = '';
+      document.getElementById('sel-bank-cat-filter').value = '__all__';
+      renderBankManagerModal();
+    });
+    document.getElementById('sel-bank-cat-filter').addEventListener('change', (e) => {
+      bankFilterCat = e.target.value || '__all__';
+      renderBankManagerModal();
+    });
+    document.getElementById('btn-bank-sel-vis').addEventListener('click', () => {
+      bankLastVisibleIndices.forEach((idx) => bankSelectedIndices.add(idx));
+      renderBankManagerModal();
+    });
+    document.getElementById('btn-bank-sel-none').addEventListener('click', () => {
+      bankSelectedIndices.clear();
+      bankLastClickedIdx = null;
+      renderBankManagerModal();
+    });
+    document.getElementById('btn-bank-assign-cat').addEventListener('click', async () => {
+      const indices = [...bankSelectedIndices].sort((a, b) => a - b);
+      if (!indices.length) return;
+      const category = document.getElementById('sel-bank-assign-cat').value;
+      const bankId = rackState.active_bank_id;
+      if (IS_TAURI) {
+        try {
+          rackState = await invoke('bank_assign_category', { bankId, presetIndices: indices, category });
+          bankSelectedIndices.clear();
+          renderBankManagerModal();
+          syncMainPanel();
+          showToast(`Assigned "${category}" to ${indices.length} preset(s)`);
+        } catch (err) { showToast(String(err), true); }
+      } else if (previewBanks[bankId]) {
+        let updated = 0;
+        for (const idx of indices) {
+          if (previewBanks[bankId].presets[idx]) {
+            previewBanks[bankId].presets[idx].category = category;
+            updated += 1;
+          }
+        }
+        syncPreviewBanksToRackState(bankId);
+        bankSelectedIndices.clear();
+        renderBankManagerModal();
+        syncMainPanel();
+        showToast(`Assigned "${category}" to ${updated} preset(s)`);
       }
     });
 

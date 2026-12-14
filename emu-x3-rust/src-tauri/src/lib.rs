@@ -758,6 +758,21 @@ fn bank_remove_preset(
 }
 
 #[tauri::command]
+fn bank_assign_category(
+    state: State<'_, AppState>,
+    bank_id: String,
+    preset_indices: Vec<usize>,
+    category: String,
+) -> Result<FullRackState, String> {
+    state
+        .bank
+        .lock()
+        .unwrap()
+        .assign_category_to_presets(&bank_id, &preset_indices, &category)?;
+    Ok(snapshot_rack(&state))
+}
+
+#[tauri::command]
 async fn bank_export_dialog(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1124,6 +1139,7 @@ pub fn run() {
             bank_delete,
             bank_save_channel_preset,
             bank_remove_preset,
+            bank_assign_category,
             bank_export_dialog,
             bank_import_dialog,
             preset_load_to_channel,

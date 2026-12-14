@@ -319,6 +319,31 @@ impl BankManager {
         Ok(())
     }
 
+    pub fn assign_category_to_presets(
+        &mut self,
+        bank_id: &str,
+        preset_indices: &[usize],
+        category: &str,
+    ) -> Result<usize, String> {
+        let trimmed = category.trim();
+        if trimmed.is_empty() {
+            return Err("Category cannot be empty".to_string());
+        }
+        let mut bank = self.read_bank_by_id(bank_id)?;
+        let mut updated = 0usize;
+        for &idx in preset_indices {
+            if let Some(preset) = bank.presets.get_mut(idx) {
+                preset.category = trimmed.to_string();
+                updated += 1;
+            }
+        }
+        if updated == 0 {
+            return Err("No valid presets selected".to_string());
+        }
+        self.write_bank(&bank)?;
+        Ok(updated)
+    }
+
     /// Merges one or more ChannelPrograms (e.g., from an .E4B bank or another .x3bank.json) into `target_bank_id`.
     pub fn merge_programs_into_bank(
         &mut self,
