@@ -584,14 +584,136 @@ html, body {
   justify-content: space-between;
   gap: 10px;
 }
+.oled-cat-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
 .oled-category {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  padding: 2px 7px 2px 4px;
   font-family: var(--font-mono);
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 600;
   letter-spacing: 0.1em;
   color: var(--amber);
   text-shadow: 0 0 10px rgba(255, 159, 28, 0.5);
   text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+  max-width: 310px;
+}
+.oled-category:hover {
+  background: rgba(255, 159, 28, 0.13);
+  border-color: rgba(255, 159, 28, 0.45);
+  color: var(--amber-bright);
+}
+.oled-category.filtered {
+  background: rgba(57, 255, 136, 0.1);
+  border-color: rgba(57, 255, 136, 0.52);
+  color: #8dffb8;
+  text-shadow: 0 0 10px rgba(57, 255, 136, 0.45);
+}
+.oled-category.filtered:hover {
+  background: rgba(57, 255, 136, 0.18);
+  border-color: rgba(57, 255, 136, 0.78);
+}
+#oled-category-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.oled-cat-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 1px 5px;
+  border-radius: 2px;
+  border: 1px solid rgba(57, 255, 136, 0.55);
+  background: rgba(57, 255, 136, 0.14);
+  color: #7dffaf;
+  text-shadow: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.oled-cat-caret {
+  font-size: 11px;
+  opacity: 0.78;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.oled-cat-menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 228px;
+  max-width: 280px;
+  max-height: 270px;
+  overflow-y: auto;
+  background: #070b10;
+  border: 1px solid rgba(255, 159, 28, 0.65);
+  border-radius: 4px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.92), 0 0 14px rgba(255, 159, 28, 0.18);
+  padding: 4px;
+  z-index: 450;
+}
+.oled-cat-menu.open {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.oled-cat-menu-hdr {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: #9e7330;
+  padding: 4px 8px 5px;
+  border-bottom: 1px solid rgba(255, 159, 28, 0.2);
+  margin-bottom: 2px;
+  text-transform: uppercase;
+}
+.oled-cat-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  padding: 5px 8px;
+  color: #e0ad5e;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: left;
+  cursor: pointer;
+}
+.oled-cat-opt:hover {
+  background: rgba(255, 159, 28, 0.16);
+  border-color: rgba(255, 159, 28, 0.38);
+  color: #ffe3a8;
+}
+.oled-cat-opt.active {
+  background: rgba(57, 255, 136, 0.14);
+  border-color: rgba(57, 255, 136, 0.55);
+  color: #7dffaf;
+  text-shadow: 0 0 8px rgba(57, 255, 136, 0.35);
+}
+.oled-cat-opt-cnt {
+  font-size: 10px;
+  opacity: 0.8;
+  font-weight: 500;
+  flex-shrink: 0;
 }
 .oled-quick-actions {
   display: flex;
@@ -1895,7 +2017,14 @@ select:focus, input:focus { border-color: var(--amber); }
             <div class="oled-divider"></div>
 
             <div class="oled-bottom-row">
-              <div id="oled-category" class="oled-category">LEAD</div>
+              <div class="oled-cat-wrap">
+                <button type="button" id="oled-category" class="oled-category" title="Click to filter presets by category" aria-haspopup="menu" aria-expanded="false">
+                  <span id="oled-category-label">LEAD</span>
+                  <span id="oled-category-badge" class="oled-cat-badge" style="display:none"></span>
+                  <span class="oled-cat-caret">&#9662;</span>
+                </button>
+                <div id="oled-cat-menu" class="oled-cat-menu" role="menu" aria-label="Filter presets by category"></div>
+              </div>
               <div class="oled-quick-actions">
                 <button id="btn-oled-audition" class="oled-chip-btn">AUDITION C3</button>
                 <button id="btn-oled-fx" class="oled-chip-btn" data-page="fx">PRESET FX</button>
@@ -2905,6 +3034,7 @@ select:focus, input:focus { border-color: var(--amber); }
   let browserBankImportMergeTarget = null;
   let previewBanks = {};
   let activePresetIdx = Array(16).fill(0);
+  let mainCategoryFilter = '__all__';
 
   // ==================== WEB AUDIO FALLBACK PREVIEW ====================
   let webAudioCtx = null;
@@ -3370,6 +3500,109 @@ select:focus, input:focus { border-color: var(--amber); }
     }
   }
 
+  // ==================== MAIN PANEL CATEGORY FILTER ====================
+  function getMainFilteredPresets() {
+    const presets = (rackState && rackState.presets) ? rackState.presets : [];
+    if (!mainCategoryFilter || mainCategoryFilter === '__all__') return presets;
+    const matched = presets.filter((pr) => (pr.category || 'Synth') === mainCategoryFilter);
+    if (!matched.length) {
+      mainCategoryFilter = '__all__';
+      return presets;
+    }
+    return matched;
+  }
+
+  function closeOledCategoryMenu() {
+    const menu = document.getElementById('oled-cat-menu');
+    const btn = document.getElementById('oled-category');
+    if (menu) menu.classList.remove('open');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
+  async function applyMainCategoryFilter(cat) {
+    mainCategoryFilter = cat || '__all__';
+    closeOledCategoryMenu();
+    if (!rackState) return;
+    if (mainCategoryFilter === '__all__') {
+      syncMainPanel();
+      const total = (rackState.presets || []).length;
+      showToast(`Category filter: ALL (${total} preset${total === 1 ? '' : 's'})`);
+      return;
+    }
+    const matched = getMainFilteredPresets();
+    if (mainCategoryFilter === '__all__') {
+      syncMainPanel();
+      showToast('No presets in that category — reset to ALL');
+      return;
+    }
+    const curIdx = activePresetIdx[selectedCh] || 0;
+    const alreadyInCat = matched.some((pr) => pr.index === curIdx);
+    if (!alreadyInCat && matched.length > 0) {
+      await loadPresetIndexToChannel(selectedCh, matched[0].index);
+      showToast(`Category filter: ${mainCategoryFilter.toUpperCase()} (${matched.length}) — ${matched[0].name}`);
+    } else {
+      syncMainPanel();
+      showToast(`Category filter: ${mainCategoryFilter.toUpperCase()} (${matched.length} preset${matched.length === 1 ? '' : 's'})`);
+    }
+  }
+
+  function renderOledCategoryMenu() {
+    const menu = document.getElementById('oled-cat-menu');
+    if (!menu || !rackState) return;
+    const presets = rackState.presets || [];
+    const counts = new Map();
+    presets.forEach((pr) => {
+      const c = pr.category || 'Synth';
+      counts.set(c, (counts.get(c) || 0) + 1);
+    });
+    const cats = Array.from(counts.keys()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+
+    menu.innerHTML = '';
+    const hdr = document.createElement('div');
+    hdr.className = 'oled-cat-menu-hdr';
+    hdr.textContent = 'PRESET CATEGORY FILTER';
+    menu.appendChild(hdr);
+
+    const addOption = (value, label, count) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.role = 'menuitemradio';
+      const isActive = mainCategoryFilter === value;
+      btn.className = `oled-cat-opt${isActive ? ' active' : ''}`;
+      btn.setAttribute('aria-checked', isActive ? 'true' : 'false');
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = label;
+      const cntSpan = document.createElement('span');
+      cntSpan.className = 'oled-cat-opt-cnt';
+      cntSpan.textContent = `(${count})`;
+      btn.appendChild(nameSpan);
+      btn.appendChild(cntSpan);
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        applyMainCategoryFilter(value);
+      });
+      menu.appendChild(btn);
+    };
+
+    addOption('__all__', 'All Categories', presets.length);
+    cats.forEach((c) => addOption(c, c, counts.get(c) || 0));
+  }
+
+  function stepMainPreset(delta) {
+    if (!rackState) return;
+    const list = getMainFilteredPresets();
+    if (!list.length) {
+      showToast('Active bank has no presets yet', true);
+      return;
+    }
+    const curIdx = activePresetIdx[selectedCh] || 0;
+    const pos = list.findIndex((pr) => pr.index === curIdx);
+    const target = pos >= 0
+      ? list[(pos + delta + list.length) % list.length]
+      : (delta >= 0 ? list[0] : list[list.length - 1]);
+    loadPresetIndexToChannel(selectedCh, target.index);
+  }
+
   // ==================== SYNC MAIN PANEL ====================
   function syncMainPanel() {
     if (!rackState) return;
@@ -3383,7 +3616,32 @@ select:focus, input:focus { border-color: var(--amber); }
 
     const pNum = String((activePresetIdx[selectedCh] || 0) + 1).padStart(2, '0');
     document.getElementById('oled-preset-title').textContent = `${pNum} ${p.name.toUpperCase()}`;
-    document.getElementById('oled-category').textContent = p.category || 'SYNTH';
+
+    const filteredList = getMainFilteredPresets();
+    const oledCatBtn = document.getElementById('oled-category');
+    const oledCatLbl = document.getElementById('oled-category-label');
+    const oledCatBadge = document.getElementById('oled-category-badge');
+    const prevBtn = document.getElementById('btn-preset-prev');
+    const nextBtn = document.getElementById('btn-preset-next');
+    if (mainCategoryFilter === '__all__') {
+      oledCatLbl.textContent = p.category || 'SYNTH';
+      oledCatBadge.style.display = 'none';
+      oledCatBtn.classList.remove('filtered');
+      oledCatBtn.title = 'Click to filter presets by category (All Categories active)';
+      prevBtn.title = 'Previous Preset';
+      nextBtn.title = 'Next Preset';
+    } else {
+      const pos = filteredList.findIndex((pr) => pr.index === (activePresetIdx[selectedCh] || 0));
+      oledCatLbl.textContent = pos >= 0 ? mainCategoryFilter : (p.category || 'SYNTH');
+      oledCatBadge.textContent = pos >= 0
+        ? `FLT ${pos + 1}/${filteredList.length}`
+        : `FLT: ${mainCategoryFilter.toUpperCase()} (${filteredList.length})`;
+      oledCatBadge.style.display = 'inline-block';
+      oledCatBtn.classList.add('filtered');
+      oledCatBtn.title = `Category filter: ${mainCategoryFilter} (${filteredList.length} presets) — click to change or reset to All`;
+      prevBtn.title = `Previous ${mainCategoryFilter} Preset`;
+      nextBtn.title = `Next ${mainCategoryFilter} Preset`;
+    }
     const activeBank = (rackState.banks || []).find((b) => b.id === rackState.active_bank_id);
     const oledBank = document.getElementById('oled-bank');
     if (oledBank) oledBank.textContent = (activeBank ? activeBank.name : 'FACTORY BANK').toUpperCase();
@@ -5152,8 +5410,27 @@ select:focus, input:focus { border-color: var(--amber); }
     document.getElementById('btn-audio-savepreset').addEventListener('click', () => openSaveModal('preset'));
 
     // Main Panel OLED Controls
-    document.getElementById('btn-preset-prev').addEventListener('click', () => loadPresetIndexToChannel(selectedCh, (activePresetIdx[selectedCh] || 0) - 1));
-    document.getElementById('btn-preset-next').addEventListener('click', () => loadPresetIndexToChannel(selectedCh, (activePresetIdx[selectedCh] || 0) + 1));
+    document.getElementById('btn-preset-prev').addEventListener('click', () => stepMainPreset(-1));
+    document.getElementById('btn-preset-next').addEventListener('click', () => stepMainPreset(1));
+    document.getElementById('oled-category').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const menu = document.getElementById('oled-cat-menu');
+      const btn = document.getElementById('oled-category');
+      if (menu.classList.contains('open')) {
+        closeOledCategoryMenu();
+      } else {
+        renderOledCategoryMenu();
+        menu.classList.add('open');
+        btn.setAttribute('aria-expanded', 'true');
+      }
+    });
+    document.addEventListener('click', (e) => {
+      const wrap = document.querySelector('.oled-cat-wrap');
+      if (wrap && !wrap.contains(e.target)) closeOledCategoryMenu();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeOledCategoryMenu();
+    });
     document.getElementById('btn-oled-open-loader').addEventListener('click', () => openLoaderModal(selectedCh));
     document.getElementById('btn-oled-loader').addEventListener('click', () => openLoaderModal(selectedCh));
     document.getElementById('btn-oled-e4b').addEventListener('click', () => triggerOpenE4b(selectedCh));
