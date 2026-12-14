@@ -5445,8 +5445,9 @@ select:focus, input:focus { border-color: var(--amber); }
 
   // ==================== PARAMETRIC Z-PLANE PRESET GENERATOR ====================
   const GEN_CATEGORIES = [
-    'Pad', 'Lead', 'Bass', 'Keys', 'Pluck', 'Drone',
-    'Arp/Seq', 'Brass', 'Choir', 'Strings', 'FX/Atmos', 'Metallic',
+    'Pad', 'Lead', 'Bass', 'Keys', 'Electric Piano', 'Piano',
+    'Pluck', 'Drone', 'Arp/Seq', 'Brass', 'Choir', 'Strings',
+    'FX/Atmos', 'Metallic',
   ];
   const GEN_MOODS = [
     'Dark', 'Bright', 'Warm', 'Aggressive', 'Ethereal', 'Acid', 'Vintage', 'Cyber', 'Hypnotic',
@@ -5466,7 +5467,9 @@ select:focus, input:focus { border-color: var(--amber); }
     Pad: ['Horizon', 'Cathedral', 'Pad', 'Drift', 'Canopy', 'Wash'],
     Lead: ['Lead', 'Laser', 'Soloist', 'Viper', 'Cut', 'Flare'],
     Bass: ['Sub', 'Bass', 'Foundation', 'Growl', 'Anchor', 'Pulse'],
-    Keys: ['Keys', 'Tine', 'Clav', 'Rhodes', 'Bell', 'Ivory'],
+    Keys: ['Keys', 'Tine', 'Clav', 'Bell', 'Ivory', 'Harpsi'],
+    'Electric Piano': ['Rhodes 73', 'Mark I EP', 'Wurli 200', 'DX Tine', 'Suitcase EP', 'Dyno Tine'],
+    Piano: ['Grand', 'Concert C7', 'Felt Piano', 'Upright', 'Studio Ivory', 'Hammer Grand'],
     Pluck: ['Pluck', 'Harp', 'Pizz', 'Spark', 'Drop', 'Kalimba'],
     Drone: ['Monolith', 'Drone', 'Void', 'Bed', 'Continuum', 'Reactor'],
     'Arp/Seq': ['Seq 960', 'Arp', 'Matrix', 'Step', 'Circuit', 'Clock'],
@@ -5501,6 +5504,8 @@ select:focus, input:focus { border-color: var(--amber); }
     const grit = genState.grit;
     const den = genState.density;
     const elen = genState.envLen;
+    const isEP = cat === 'Electric Piano';
+    const isPiano = cat === 'Piano';
 
     // 1. Waveform + Oscillator DNA
     const catWaves = {
@@ -5508,6 +5513,8 @@ select:focus, input:focus { border-color: var(--amber); }
       Lead: ['Saw', 'Square', 'FmBell'],
       Bass: ['Sub', 'Saw', 'Square'],
       Keys: ['FmBell', 'Square', 'Sine'],
+      'Electric Piano': ['FmBell', 'FmBell', 'Sine', 'Sub'],
+      Piano: ['FmBell', 'Saw', 'Sub', 'Square'],
       Pluck: ['Saw', 'FmBell', 'Square'],
       Drone: ['Saw', 'Sub', 'FmBell'],
       'Arp/Seq': ['Saw', 'Square', 'FmBell'],
@@ -5519,25 +5526,51 @@ select:focus, input:focus { border-color: var(--amber); }
     };
     let waveform = pick(catWaves[cat] || ['Saw']);
     if (mood === 'Acid' && (cat === 'Bass' || cat === 'Lead' || cat === 'Arp/Seq')) waveform = pick(['Saw', 'Square']);
-    if (mood === 'Cyber' && den > 0.55) waveform = pick(['FmBell', 'Saw']);
+    if (mood === 'Cyber' && den > 0.55 && !isPiano) waveform = pick(['FmBell', 'Saw']);
+    if (isEP && (mood === 'Bright' || mood === 'Ethereal' || mood === 'Cyber')) waveform = 'FmBell';
+    if (isPiano && (mood === 'Dark' || mood === 'Warm')) waveform = pick(['FmBell', 'Sub']);
 
-    const sub_level = clamp(
-      (cat === 'Bass' ? 0.55 : cat === 'Drone' ? 0.42 : 0.14) + den * 0.35 + (mood === 'Dark' || mood === 'Warm' ? 0.15 : -0.05) + rand(-0.08, 0.08),
-      0, 1
-    );
-    const noise_level = clamp(
-      (cat === 'FX/Atmos' ? 0.32 : cat === 'Choir' || cat === 'Strings' ? 0.08 : 0.02) + (mood === 'Ethereal' || mood === 'Vintage' ? 0.06 : 0) + rand(0, 0.06),
-      0, 0.75
-    );
-    const detune_cents = clamp(
-      (cat === 'Bass' ? 4 : cat === 'Pad' || cat === 'Strings' || cat === 'Choir' ? 18 : 10) + den * 22 + (mood === 'Vintage' ? 8 : 0) + rand(-3, 5),
-      0, 48
-    );
-    const fm_amount = clamp(
-      (waveform === 'FmBell' ? 0.42 : cat === 'Metallic' || cat === 'FX/Atmos' ? 0.45 : 0.0) + (mood === 'Cyber' || mood === 'Aggressive' ? 0.22 * den : 0.08 * den),
-      0, 0.95
-    );
-    const fm_ratio = pick(cat === 'Keys' || cat === 'Pluck' ? [1.0, 2.0, 3.0, 3.5] : cat === 'Metallic' || cat === 'FX/Atmos' ? [1.41, 2.75, 3.5, 5.25, 7.0] : [1.0, 1.5, 2.0, 3.0]);
+    const sub_level = isEP
+      ? clamp(0.22 + (mood === 'Warm' || mood === 'Dark' ? 0.16 : 0.04) + den * 0.16 + rand(-0.04, 0.04), 0.10, 0.58)
+      : isPiano
+      ? clamp(0.30 + den * 0.22 + (mood === 'Dark' || mood === 'Warm' ? 0.14 : 0.0) + rand(-0.05, 0.05), 0.14, 0.65)
+      : clamp(
+          (cat === 'Bass' ? 0.55 : cat === 'Drone' ? 0.42 : 0.14) + den * 0.35 + (mood === 'Dark' || mood === 'Warm' ? 0.15 : -0.05) + rand(-0.08, 0.08),
+          0, 1
+        );
+
+    const noise_level = isEP
+      ? clamp(0.015 + (mood === 'Vintage' ? 0.03 : 0.01) + rand(0, 0.02), 0.0, 0.09)
+      : isPiano
+      ? clamp(0.02 + (mood === 'Vintage' || mood === 'Dark' ? 0.035 : 0.015) + rand(0, 0.025), 0.01, 0.11)
+      : clamp(
+          (cat === 'FX/Atmos' ? 0.32 : cat === 'Choir' || cat === 'Strings' ? 0.08 : 0.02) + (mood === 'Ethereal' || mood === 'Vintage' ? 0.06 : 0) + rand(0, 0.06),
+          0, 0.75
+        );
+
+    const detune_cents = isEP
+      ? clamp(2.5 + den * 6.5 + (mood === 'Vintage' ? 3.5 : 0) + rand(-1.0, 1.8), 1.0, 14.0)
+      : isPiano
+      ? clamp(3.0 + den * 5.5 + (mood === 'Vintage' ? 6.0 : 0) + rand(-1.0, 1.8), 1.5, 16.0)
+      : clamp(
+          (cat === 'Bass' ? 4 : cat === 'Pad' || cat === 'Strings' || cat === 'Choir' ? 18 : 10) + den * 22 + (mood === 'Vintage' ? 8 : 0) + rand(-3, 5),
+          0, 48
+        );
+
+    const fm_amount = isEP
+      ? clamp((waveform === 'FmBell' ? 0.34 : 0.16) + bri * 0.24 + (mood === 'Bright' || mood === 'Cyber' ? 0.14 : 0) + rand(-0.05, 0.06), 0.08, 0.72)
+      : isPiano
+      ? clamp((waveform === 'FmBell' ? 0.24 : 0.10) + bri * 0.18 + (mood === 'Bright' ? 0.10 : -0.04) + rand(-0.04, 0.04), 0.04, 0.46)
+      : clamp(
+          (waveform === 'FmBell' ? 0.42 : cat === 'Metallic' || cat === 'FX/Atmos' ? 0.45 : 0.0) + (mood === 'Cyber' || mood === 'Aggressive' ? 0.22 * den : 0.08 * den),
+          0, 0.95
+        );
+
+    const fm_ratio = isEP
+      ? pick(mood === 'Bright' || mood === 'Ethereal' ? [2.0, 3.0, 4.0, 7.0] : [1.0, 2.0, 3.0, 4.0])
+      : isPiano
+      ? pick([1.0, 2.0, 3.0])
+      : pick(cat === 'Keys' || cat === 'Pluck' ? [1.0, 2.0, 3.0, 3.5] : cat === 'Metallic' || cat === 'FX/Atmos' ? [1.41, 2.75, 3.5, 5.25, 7.0] : [1.0, 1.5, 2.0, 3.0]);
 
     // 2. Z-Plane Filter Frames A -> B
     let frame_a = 'Lp24Resonant';
@@ -5559,7 +5592,13 @@ select:focus, input:focus { border-color: var(--amber); }
       frame_b = 'Lp12Classic';
     } else {
       // Auto selection by Category + Mood
-      if (cat === 'Choir') { frame_a = 'FormantAh'; frame_b = pick(['FormantEe', 'FormantOo']); }
+      if (isEP) {
+        frame_a = pick(['Lp12Classic', 'Lp24Resonant']);
+        frame_b = mood === 'Vintage' || mood === 'Hypnotic' ? pick(['PhaserNotch', 'PeakTilt']) : pick(['PeakTilt', 'Bp12Vocal', 'Lp12Classic']);
+      } else if (isPiano) {
+        frame_a = pick(['Lp12Classic', 'Lp24Resonant']);
+        frame_b = pick(['PeakTilt', 'Lp12Classic']);
+      } else if (cat === 'Choir') { frame_a = 'FormantAh'; frame_b = pick(['FormantEe', 'FormantOo']); }
       else if (cat === 'Metallic') { frame_a = 'CombMetallic'; frame_b = pick(['PhaserNotch', 'Lp12Classic']); }
       else if (cat === 'FX/Atmos') { frame_a = pick(['PhaserNotch', 'CombMetallic', 'Hp24Resonant']); frame_b = pick(['FormantEe', 'Bp12Vocal', 'CombMetallic']); }
       else if (mood === 'Acid') { frame_a = 'Lp24Resonant'; frame_b = 'PhaserNotch'; }
@@ -5570,13 +5609,25 @@ select:focus, input:focus { border-color: var(--amber); }
     }
 
     const moodCutBias = { Dark: -0.22, Bright: 0.22, Warm: -0.06, Aggressive: 0.14, Ethereal: 0.08, Acid: -0.04, Vintage: -0.08, Cyber: 0.16, Hypnotic: 0.0 }[mood] || 0;
-    const catCutBase = { Bass: 0.28, Drone: 0.42, Pad: 0.52, Choir: 0.58, Strings: 0.62, Brass: 0.55, Lead: 0.58, Keys: 0.66, Pluck: 0.60, 'Arp/Seq': 0.56, 'FX/Atmos': 0.54, Metallic: 0.68 }[cat] || 0.55;
-    const cutNorm = clamp(catCutBase * 0.55 + bri * 0.45 + moodCutBias + rand(-0.07, 0.07), 0.14, 0.94);
+    const catCutBase = {
+      Bass: 0.28, Drone: 0.42, Pad: 0.52, Choir: 0.58, Strings: 0.62, Brass: 0.55,
+      Lead: 0.58, Keys: 0.66, 'Electric Piano': 0.61, Piano: 0.64,
+      Pluck: 0.60, 'Arp/Seq': 0.56, 'FX/Atmos': 0.54, Metallic: 0.68,
+    }[cat] || 0.55;
+    const cutNorm = clamp(catCutBase * 0.55 + bri * 0.45 + moodCutBias + rand(-0.06, 0.06), 0.14, 0.94);
     const cutoff_hz = Math.round(sliderToCutoff(cutNorm));
-    const resonance = clamp((mood === 'Acid' ? 0.52 : 0.16) + grit * 0.52 + rand(-0.06, 0.08), 0.06, 0.88);
-    const drive = clamp((mood === 'Aggressive' || mood === 'Acid' ? 0.35 : 0.12) + grit * 0.55 + (mood === 'Warm' ? 0.15 : 0) + rand(-0.05, 0.06), 0.04, 0.92);
-    const morph = clamp(rand(-0.75, 0.65), -0.95, 0.95);
-    const poles = (den > 0.32 || cat === 'Bass' || mood === 'Acid') ? 12 : 6;
+    const resonance = isPiano
+      ? clamp(0.05 + grit * 0.16 + rand(-0.02, 0.03), 0.04, 0.28)
+      : isEP
+      ? clamp(0.08 + grit * 0.24 + (mood === 'Acid' ? 0.16 : 0) + rand(-0.03, 0.04), 0.05, 0.46)
+      : clamp((mood === 'Acid' ? 0.52 : 0.16) + grit * 0.52 + rand(-0.06, 0.08), 0.06, 0.88);
+    const drive = isPiano
+      ? clamp(0.06 + grit * 0.22 + (mood === 'Warm' || mood === 'Vintage' ? 0.08 : 0) + rand(-0.02, 0.03), 0.03, 0.38)
+      : isEP
+      ? clamp(0.14 + grit * 0.36 + (mood === 'Warm' || mood === 'Vintage' || mood === 'Aggressive' ? 0.12 : 0) + rand(-0.03, 0.05), 0.06, 0.68)
+      : clamp((mood === 'Aggressive' || mood === 'Acid' ? 0.35 : 0.12) + grit * 0.55 + (mood === 'Warm' ? 0.15 : 0) + rand(-0.05, 0.06), 0.04, 0.92);
+    const morph = isEP || isPiano ? clamp(rand(-0.55, 0.20), -0.85, 0.65) : clamp(rand(-0.75, 0.65), -0.95, 0.95);
+    const poles = isPiano ? 6 : isEP ? (den > 0.55 ? 12 : 6) : ((den > 0.32 || cat === 'Bass' || mood === 'Acid') ? 12 : 6);
 
     // 3. DADSR Envelopes scaled by Category & Envelope Length
     const lenMul = 0.45 + elen * 1.25;
@@ -5589,6 +5640,8 @@ select:focus, input:focus { border-color: var(--amber); }
       Lead: { a: 4, d: 340, s: 0.78, r: 240, fa: 5, fd: 380, fs: 0.25 },
       Brass: { a: 35, d: 420, s: 0.82, r: 280, fa: 65, fd: 520, fs: 0.40 },
       Keys: { a: 2, d: 980, s: 0.26, r: 580, fa: 2, fd: 560, fs: 0.14 },
+      'Electric Piano': { a: 1.8, d: 1750, s: 0.22, r: 540, fa: 1.5, fd: 480, fs: 0.12 },
+      Piano: { a: 1.2, d: 2350, s: 0.08, r: 480, fa: 1.0, fd: 420, fs: 0.07 },
       Pluck: { a: 1.5, d: 260, s: 0.04, r: 240, fa: 1.5, fd: 190, fs: 0.04 },
       'Arp/Seq': { a: 2, d: 220, s: 0.18, r: 180, fa: 2, fd: 210, fs: 0.10 },
       'FX/Atmos': { a: 680, d: 1800, s: 0.65, r: 2100, fa: 900, fd: 2200, fs: 0.35 },
@@ -5597,84 +5650,144 @@ select:focus, input:focus { border-color: var(--amber); }
     const ep = envProfiles[cat] || envProfiles.Pad;
     const env1 = {
       delay_ms: 0,
-      attack_ms: clamp(ep.a * lenMul * rand(0.75, 1.25), 1, 2800),
-      hold_ms: cat === 'Bass' || cat === 'Pluck' ? Math.round(rand(0, 12)) : Math.round(rand(0, 70) * evo),
-      decay_ms: clamp(ep.d * lenMul * rand(0.8, 1.2), 30, 4800),
-      sustain: clamp(ep.s + rand(-0.08, 0.08), 0.02, 0.98),
+      attack_ms: isEP || isPiano ? clamp(ep.a * rand(0.8, 1.5), 1.0, 6.0) : clamp(ep.a * lenMul * rand(0.75, 1.25), 1, 2800),
+      hold_ms: isEP || isPiano ? Math.round(rand(0, 8)) : (cat === 'Bass' || cat === 'Pluck' ? Math.round(rand(0, 12)) : Math.round(rand(0, 70) * evo)),
+      decay_ms: clamp(ep.d * lenMul * rand(0.82, 1.18), 30, 4800),
+      sustain: isPiano ? clamp(ep.s + rand(-0.03, 0.05), 0.03, 0.18) : clamp(ep.s + rand(-0.08, 0.08), 0.02, 0.98),
       release_ms: clamp(ep.r * lenMul * rand(0.8, 1.25), 35, 5500),
     };
     const env2 = {
       delay_ms: evo > 0.6 && (cat === 'Pad' || cat === 'Drone' || cat === 'FX/Atmos') ? Math.round(rand(40, 260)) : 0,
-      attack_ms: clamp(ep.fa * lenMul * rand(0.75, 1.3), 1, 2800),
-      hold_ms: Math.round(rand(0, 45)),
-      decay_ms: clamp(ep.fd * lenMul * rand(0.8, 1.25), 40, 4800),
-      sustain: clamp(ep.fs + rand(-0.1, 0.1), 0.0, 0.92),
+      attack_ms: isEP || isPiano ? clamp(ep.fa * rand(0.8, 1.4), 1.0, 5.0) : clamp(ep.fa * lenMul * rand(0.75, 1.3), 1, 2800),
+      hold_ms: isEP || isPiano ? Math.round(rand(0, 6)) : Math.round(rand(0, 45)),
+      decay_ms: clamp(ep.fd * lenMul * rand(0.8, 1.22), 40, 4800),
+      sustain: clamp(ep.fs + rand(-0.06, 0.08), 0.0, 0.92),
       release_ms: clamp(ep.r * 0.85 * lenMul, 40, 4800),
     };
     const env3 = {
-      delay_ms: Math.round(evo * rand(0, 320)),
-      attack_ms: clamp(120 + evo * 950, 10, 2200),
+      delay_ms: isEP || isPiano ? 0 : Math.round(evo * rand(0, 320)),
+      attack_ms: isEP || isPiano ? clamp(2 + rand(0, 12), 1, 30) : clamp(120 + evo * 950, 10, 2200),
       hold_ms: 0,
-      decay_ms: clamp(450 + evo * 1600, 80, 4000),
-      sustain: clamp(evo * 0.5, 0, 0.8),
+      decay_ms: isEP || isPiano ? clamp(140 + elen * 360, 80, 900) : clamp(450 + evo * 1600, 80, 4000),
+      sustain: isEP || isPiano ? 0.0 : clamp(evo * 0.5, 0, 0.8),
       release_ms: clamp(320 + evo * 900, 60, 3500),
     };
 
     // 4. LFOs driven by Evolving & Category
     const isRhythmic = cat === 'Arp/Seq' || mood === 'Hypnotic' || mood === 'Acid';
-    const lfo1 = {
-      wave: pick(mood === 'Cyber' || cat === 'FX/Atmos' ? ['SampleHold', 'Saw', 'Square'] : ['Sine', 'Triangle']),
-      rate_hz: Number(clamp(isRhythmic ? rand(1.4, 5.5) : rand(0.08, 0.55) + (1 - evo) * 0.9, 0.06, 12).toFixed(2)),
-      sync_to_clock: isRhythmic,
-      sync_div: pick(isRhythmic ? ['Div1_4', 'Div1_8', 'Div1_16'] : ['Div2_1', 'Div1_1', 'Div1_2']),
-      delay_ms: cat === 'Lead' || cat === 'Strings' ? Math.round(rand(80, 340)) : 0,
-      key_sync: cat === 'Arp/Seq' || cat === 'Pluck',
-    };
+    const lfo1 = isEP
+      ? {
+          wave: 'Sine',
+          rate_hz: Number(clamp(rand(2.8, 5.4), 1.5, 7.5).toFixed(2)),
+          sync_to_clock: mood === 'Hypnotic',
+          sync_div: 'Div1_8',
+          delay_ms: Math.round(rand(0, 90)),
+          key_sync: false,
+        }
+      : isPiano
+      ? {
+          wave: 'Sine',
+          rate_hz: Number(clamp(rand(0.18, 0.55), 0.10, 1.2).toFixed(2)),
+          sync_to_clock: false,
+          sync_div: 'Div2_1',
+          delay_ms: 140,
+          key_sync: false,
+        }
+      : {
+          wave: pick(mood === 'Cyber' || cat === 'FX/Atmos' ? ['SampleHold', 'Saw', 'Square'] : ['Sine', 'Triangle']),
+          rate_hz: Number(clamp(isRhythmic ? rand(1.4, 5.5) : rand(0.08, 0.55) + (1 - evo) * 0.9, 0.06, 12).toFixed(2)),
+          sync_to_clock: isRhythmic,
+          sync_div: pick(isRhythmic ? ['Div1_4', 'Div1_8', 'Div1_16'] : ['Div2_1', 'Div1_1', 'Div1_2']),
+          delay_ms: cat === 'Lead' || cat === 'Strings' ? Math.round(rand(80, 340)) : 0,
+          key_sync: cat === 'Arp/Seq' || cat === 'Pluck',
+        };
     const lfo2 = {
-      wave: pick(['Triangle', 'Sine', 'SampleHold']),
-      rate_hz: Number(clamp(rand(0.09, 0.65) + evo * 0.35, 0.06, 8).toFixed(2)),
+      wave: pick(isEP || isPiano ? ['Sine', 'Triangle'] : ['Triangle', 'Sine', 'SampleHold']),
+      rate_hz: Number(clamp(isEP ? rand(0.22, 0.85) : rand(0.09, 0.65) + evo * 0.35, 0.06, 8).toFixed(2)),
       sync_to_clock: false,
       sync_div: pick(['Div4_1', 'Div2_1', 'Div1_2']),
       delay_ms: 0,
       key_sync: false,
     };
 
-    // 5. 16-Slot Modulation Matrix (with E-MU Cord-to-Cord MIDI A-H!)
+    // 5. 16-Slot Modulation Matrix (with E-MU Cord-to-Cord MIDI A-H & K/L Sends!)
     const mod_matrix = Array.from({ length: 16 }, () => ({ source: 'Off', amount: 0, dest: 'Off' }));
     const autoCords = document.getElementById('chk-gen-cords').checked;
-    const primaryTarget = (cat === 'Pad' || cat === 'Choir' || cat === 'Drone' || genState.zplane === 'formant') ? 'FilterMorph' : 'FilterCutoff';
+    const primaryTarget = isEP
+      ? 'Pan'
+      : (cat === 'Pad' || cat === 'Choir' || cat === 'Drone' || genState.zplane === 'formant')
+      ? 'FilterMorph'
+      : 'FilterCutoff';
     const secondaryTarget = primaryTarget === 'FilterMorph' ? 'FilterCutoff' : 'FilterMorph';
 
-    // C01: LFO 1 -> Primary Z-Plane Target (base depth scaled by Evolving)
-    mod_matrix[0] = { source: 'Lfo1', amount: Number(clamp(0.12 + evo * 0.62, 0.08, 0.85).toFixed(2)), dest: primaryTarget };
-    // C02: MIDI A -> Coord 01 (Cord-to-Cord depth control!)
-    if (autoCords) {
-      mod_matrix[1] = { source: 'MidiA', amount: 0.85, dest: 'Coord01' };
-    }
-    // C03: Env 2 -> Filter Cutoff / Morph contour
-    mod_matrix[2] = { source: 'Env2', amount: Number(clamp((cat === 'Pluck' || cat === 'Bass' || cat === 'Brass' ? 0.58 : 0.36) + bri * 0.25, 0.15, 0.90).toFixed(2)), dest: 'FilterCutoff' };
-    // C04: Velocity -> Filter Cutoff
-    mod_matrix[3] = { source: 'Velocity', amount: Number(clamp(0.28 + bri * 0.35, 0.15, 0.72).toFixed(2)), dest: 'FilterCutoff' };
-    // C05: Evolving LFO 2 -> Secondary / Pan movement
-    if (evo > 0.2) {
-      mod_matrix[4] = { source: 'Lfo2', amount: Number(clamp(evo * 0.58, 0.12, 0.75).toFixed(2)), dest: cat === 'Bass' ? secondaryTarget : 'Pan' };
-    }
-    // C06: Evolving Env 3 -> Filter Morph slow bloom
-    if (evo > 0.4) {
-      mod_matrix[5] = { source: 'Env3', amount: Number(clamp(evo * 0.68, 0.18, 0.85).toFixed(2)), dest: secondaryTarget };
-    }
-    // C07..C15: Instant MIDI B–H Performance Macros + K/L Master FX Send Macros
-    if (autoCords) {
-      mod_matrix[6] = { source: 'MidiB', amount: 0.85, dest: secondaryTarget };
-      mod_matrix[7] = { source: 'MidiC', amount: 0.78, dest: 'FilterResonance' };
-      mod_matrix[8] = { source: 'MidiD', amount: 0.75, dest: 'FilterDrive' };
-      mod_matrix[9] = { source: 'MidiE', amount: 0.65, dest: 'Lfo1Rate' };
-      mod_matrix[10] = { source: 'MidiF', amount: 0.55, dest: 'Coord05' };
-      mod_matrix[11] = { source: 'ModWheel', amount: 0.45, dest: 'Coord01' };
-      mod_matrix[12] = { source: 'MidiK', amount: 0.85, dest: 'AuxASend' };
-      mod_matrix[13] = { source: 'MidiL', amount: 0.85, dest: 'AuxBSend' };
-      if (den > 0.5) {
-        mod_matrix[14] = { source: 'Aftertouch', amount: 0.42, dest: 'FilterMorph' };
+    if (isEP) {
+      // Classic Electric Piano modulation: Stereo Tremolo/Auto-Pan + Velocity Bark + KeyTrack
+      mod_matrix[0] = { source: 'Lfo1', amount: Number(clamp(0.18 + evo * 0.42, 0.10, 0.68).toFixed(2)), dest: 'Pan' };
+      if (autoCords) mod_matrix[1] = { source: 'MidiA', amount: 0.85, dest: 'Coord01' };
+      mod_matrix[2] = { source: 'Env2', amount: Number(clamp(0.46 + bri * 0.28, 0.28, 0.82).toFixed(2)), dest: 'FilterCutoff' };
+      mod_matrix[3] = { source: 'Velocity', amount: Number(clamp(0.54 + bri * 0.26, 0.40, 0.85).toFixed(2)), dest: 'FilterCutoff' };
+      mod_matrix[4] = { source: 'Velocity', amount: Number(clamp(0.30 + grit * 0.30, 0.18, 0.68).toFixed(2)), dest: 'FilterDrive' };
+      mod_matrix[5] = { source: 'KeyTrack', amount: 0.35, dest: 'FilterCutoff' };
+      if (autoCords) {
+        mod_matrix[6] = { source: 'MidiB', amount: 0.80, dest: 'FilterCutoff' };
+        mod_matrix[7] = { source: 'MidiC', amount: 0.78, dest: 'FilterMorph' };
+        mod_matrix[8] = { source: 'MidiD', amount: 0.75, dest: 'FilterDrive' };
+        mod_matrix[9] = { source: 'MidiE', amount: 0.65, dest: 'Lfo1Rate' };
+        mod_matrix[10] = { source: 'MidiF', amount: 0.75, dest: 'InsertFx1Mix' };
+        mod_matrix[11] = { source: 'ModWheel', amount: 0.55, dest: 'Coord01' };
+        mod_matrix[12] = { source: 'MidiK', amount: 0.85, dest: 'AuxASend' };
+        mod_matrix[13] = { source: 'MidiL', amount: 0.85, dest: 'AuxBSend' };
+      }
+    } else if (isPiano) {
+      // Acoustic / Felt / Studio Piano modulation: Hammer Env2 + Expressive Velocity + KeyTrack
+      mod_matrix[0] = { source: 'Lfo1', amount: Number(clamp(0.06 + evo * 0.20, 0.04, 0.30).toFixed(2)), dest: 'FilterMorph' };
+      if (autoCords) mod_matrix[1] = { source: 'MidiA', amount: 0.80, dest: 'Coord01' };
+      mod_matrix[2] = { source: 'Env2', amount: Number(clamp(0.56 + bri * 0.26, 0.38, 0.86).toFixed(2)), dest: 'FilterCutoff' };
+      mod_matrix[3] = { source: 'Velocity', amount: Number(clamp(0.64 + bri * 0.22, 0.48, 0.90).toFixed(2)), dest: 'FilterCutoff' };
+      mod_matrix[4] = { source: 'KeyTrack', amount: 0.48, dest: 'FilterCutoff' };
+      mod_matrix[5] = { source: 'Env3', amount: Number(clamp(0.24 + bri * 0.22, 0.14, 0.50).toFixed(2)), dest: 'FilterMorph' };
+      if (autoCords) {
+        mod_matrix[6] = { source: 'MidiB', amount: 0.80, dest: 'FilterCutoff' };
+        mod_matrix[7] = { source: 'MidiC', amount: 0.72, dest: 'FilterMorph' };
+        mod_matrix[8] = { source: 'MidiD', amount: 0.60, dest: 'FilterDrive' };
+        mod_matrix[9] = { source: 'MidiE', amount: 0.65, dest: 'InsertFx1Mix' };
+        mod_matrix[10] = { source: 'MidiF', amount: 0.70, dest: 'InsertFx2Mix' };
+        mod_matrix[11] = { source: 'ModWheel', amount: 0.40, dest: 'AuxBSend' };
+        mod_matrix[12] = { source: 'MidiK', amount: 0.80, dest: 'AuxASend' };
+        mod_matrix[13] = { source: 'MidiL', amount: 0.90, dest: 'AuxBSend' };
+      }
+    } else {
+      // C01: LFO 1 -> Primary Z-Plane Target (base depth scaled by Evolving)
+      mod_matrix[0] = { source: 'Lfo1', amount: Number(clamp(0.12 + evo * 0.62, 0.08, 0.85).toFixed(2)), dest: primaryTarget };
+      // C02: MIDI A -> Coord 01 (Cord-to-Cord depth control!)
+      if (autoCords) {
+        mod_matrix[1] = { source: 'MidiA', amount: 0.85, dest: 'Coord01' };
+      }
+      // C03: Env 2 -> Filter Cutoff / Morph contour
+      mod_matrix[2] = { source: 'Env2', amount: Number(clamp((cat === 'Pluck' || cat === 'Bass' || cat === 'Brass' ? 0.58 : 0.36) + bri * 0.25, 0.15, 0.90).toFixed(2)), dest: 'FilterCutoff' };
+      // C04: Velocity -> Filter Cutoff
+      mod_matrix[3] = { source: 'Velocity', amount: Number(clamp(0.28 + bri * 0.35, 0.15, 0.72).toFixed(2)), dest: 'FilterCutoff' };
+      // C05: Evolving LFO 2 -> Secondary / Pan movement
+      if (evo > 0.2) {
+        mod_matrix[4] = { source: 'Lfo2', amount: Number(clamp(evo * 0.58, 0.12, 0.75).toFixed(2)), dest: cat === 'Bass' ? secondaryTarget : 'Pan' };
+      }
+      // C06: Evolving Env 3 -> Filter Morph slow bloom
+      if (evo > 0.4) {
+        mod_matrix[5] = { source: 'Env3', amount: Number(clamp(evo * 0.68, 0.18, 0.85).toFixed(2)), dest: secondaryTarget };
+      }
+      // C07..C15: Instant MIDI B–H Performance Macros + K/L Master FX Send Macros
+      if (autoCords) {
+        mod_matrix[6] = { source: 'MidiB', amount: 0.85, dest: secondaryTarget };
+        mod_matrix[7] = { source: 'MidiC', amount: 0.78, dest: 'FilterResonance' };
+        mod_matrix[8] = { source: 'MidiD', amount: 0.75, dest: 'FilterDrive' };
+        mod_matrix[9] = { source: 'MidiE', amount: 0.65, dest: 'Lfo1Rate' };
+        mod_matrix[10] = { source: 'MidiF', amount: 0.55, dest: 'Coord05' };
+        mod_matrix[11] = { source: 'ModWheel', amount: 0.45, dest: 'Coord01' };
+        mod_matrix[12] = { source: 'MidiK', amount: 0.85, dest: 'AuxASend' };
+        mod_matrix[13] = { source: 'MidiL', amount: 0.85, dest: 'AuxBSend' };
+        if (den > 0.5) {
+          mod_matrix[14] = { source: 'Aftertouch', amount: 0.42, dest: 'FilterMorph' };
+        }
       }
     }
 
@@ -5685,17 +5798,21 @@ select:focus, input:focus { border-color: var(--amber); }
       Pad: [['Chorus', 'Phaser'], ['Chorus', 'Delay'], ['Phaser', 'Tremolo']],
       Choir: [['Chorus', 'Delay'], ['Chorus', 'EqTilt']],
       Keys: [['Tremolo', 'Delay'], ['Chorus', 'Delay'], ['Phaser', 'EqTilt']],
+      'Electric Piano': [['Tremolo', 'Chorus'], ['Phaser', 'Delay'], ['Drive', 'Tremolo'], ['Chorus', 'Delay']],
+      Piano: [['EqTilt', 'Chorus'], ['EqTilt', 'Delay'], ['Drive', 'EqTilt']],
       Pluck: [['Delay', 'Chorus'], ['Drive', 'Delay'], ['Bitcrush', 'Delay']],
       Brass: [['Drive', 'Chorus'], ['EqTilt', 'Delay']],
       Strings: [['Chorus', 'EqTilt'], ['Chorus', 'Delay']],
-      Arp: [['Delay', 'Phaser'], ['Bitcrush', 'Delay'], ['Flanger', 'Delay']],
+      'Arp/Seq': [['Delay', 'Phaser'], ['Bitcrush', 'Delay'], ['Flanger', 'Delay']],
       Drone: [['Phaser', 'Delay'], ['Flanger', 'Chorus'], ['Bitcrush', 'Phaser']],
+      'FX/Atmos': [['Phaser', 'Delay'], ['Flanger', 'Delay'], ['Bitcrush', 'Delay']],
+      Metallic: [['Delay', 'Phaser'], ['Chorus', 'Delay'], ['Bitcrush', 'Delay']],
     };
     const [fx1Type, fx2Type] = pick(fxPools[cat] || [['Chorus', 'Delay']]);
     const mkGenSlot = (fxType, intensity) => {
       const spec = INSERT_FX_SPECS[fxType] || INSERT_FX_SPECS.Off;
       const d = spec.defaults;
-      return {
+      const slot = {
         fx_type: fxType,
         enabled: true,
         mix: Number(clamp(d.mix * (0.75 + intensity * 0.5), 0.14, 0.82).toFixed(2)),
@@ -5703,12 +5820,43 @@ select:focus, input:focus { border-color: var(--amber); }
         param2: Number(clamp(d.param2 + rand(-0.18, 0.18), 0.10, 0.88).toFixed(2)),
         param3: Number(clamp(d.param3 + rand(-0.15, 0.15), 0.15, 0.90).toFixed(2)),
       };
+      // Musical sweet spots for Electric Piano & Piano insert FX
+      if (isEP && fxType === 'Tremolo') {
+        slot.mix = Number(clamp(0.32 + evo * 0.34, 0.24, 0.72).toFixed(2));
+        slot.param1 = Number(clamp(rand(0.24, 0.42), 0.18, 0.48).toFixed(2)); // ~3–5 Hz Rhodes tremolo
+        slot.param2 = Number(clamp(0.45 + evo * 0.32, 0.35, 0.82).toFixed(2));
+        slot.param3 = 0.82; // Wide stereo auto-pan
+      } else if (isPiano && fxType === 'EqTilt') {
+        slot.mix = 0.62;
+        slot.param1 = Number(clamp(0.54 + (mood === 'Warm' || mood === 'Dark' ? 0.10 : -0.02), 0.42, 0.68).toFixed(2));
+        slot.param2 = Number(clamp(0.48 + (bri - 0.5) * 0.30, 0.32, 0.72).toFixed(2));
+        slot.param3 = 0.48;
+      } else if (isPiano && fxType === 'Chorus') {
+        slot.mix = Number(clamp(0.16 + evo * 0.18, 0.12, 0.36).toFixed(2)); // Subtle stereo piano width
+        slot.param1 = 0.16;
+        slot.param2 = 0.34;
+      }
+      return slot;
     };
     const isDryCat = cat === 'Bass';
     const isWetCat = cat === 'Pad' || cat === 'Choir' || cat === 'Drone' || cat === 'Strings';
     const fx = {
-      master_fx1_send: Number(clamp(isDryCat ? rand(0.0, 0.08) : isWetCat ? rand(0.20, 0.42) : rand(0.12, 0.28), 0, 1).toFixed(2)),
-      master_fx2_send: Number(clamp(isDryCat ? rand(0.0, 0.06) : isWetCat ? rand(0.32, 0.58) : rand(0.14, 0.34), 0, 1).toFixed(2)),
+      master_fx1_send: Number(clamp(
+        isDryCat ? rand(0.0, 0.08)
+        : isPiano ? rand(0.06, 0.16)
+        : isEP ? rand(0.14, 0.28)
+        : isWetCat ? rand(0.20, 0.42)
+        : rand(0.12, 0.28),
+        0, 1
+      ).toFixed(2)),
+      master_fx2_send: Number(clamp(
+        isDryCat ? rand(0.0, 0.06)
+        : isPiano ? rand(0.26, 0.44)
+        : isEP ? rand(0.20, 0.36)
+        : isWetCat ? rand(0.32, 0.58)
+        : rand(0.14, 0.34),
+        0, 1
+      ).toFixed(2)),
       slot1: mkGenSlot(fx1Type, den),
       slot2: mkGenSlot(fx2Type, evo),
     };
@@ -5827,8 +5975,20 @@ select:focus, input:focus { border-color: var(--amber); }
   function auditionCurrentChannel() {
     if (!rackState) return;
     const cat = (rackState.channels[selectedCh].program.category || '').toLowerCase();
-    const notes = cat.includes('bass') ? [36] : (cat.includes('lead') || cat.includes('arp') ? [60, 67] : [48, 55, 60, 64]);
-    const durMs = (cat.includes('pad') || cat.includes('drone') || cat.includes('choir') || cat.includes('strings')) ? 1100 : 480;
+    const isPianoLike = cat.includes('piano');
+    const notes = cat.includes('bass')
+      ? [36]
+      : (cat.includes('lead') || cat.includes('arp'))
+      ? [60, 67]
+      : isPianoLike
+      ? [48, 55, 59, 62, 64]
+      : [48, 55, 60, 64];
+    const durMs = (cat.includes('pad') || cat.includes('drone') || cat.includes('choir') || cat.includes('strings'))
+      ? 1100
+      : isPianoLike
+      ? 860
+      : 480;
+    const stepMs = isPianoLike ? 42 : 28;
     notes.forEach((n, idx) => {
       setTimeout(() => {
         if (IS_TAURI) {
@@ -5837,7 +5997,7 @@ select:focus, input:focus { border-color: var(--amber); }
         } else {
           browserTriggerNote(selectedCh, n, 102, false);
         }
-      }, idx * 28);
+      }, idx * stepMs);
     });
   }
 
