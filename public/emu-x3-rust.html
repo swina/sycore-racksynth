@@ -572,23 +572,31 @@ html, body {
 }
 .oled-subline b { color: var(--amber); }
 
+.oled-cat-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  margin-top: 2px;
+  min-width: 0;
+}
 .oled-divider {
   height: 1px;
   background: linear-gradient(90deg, rgba(255,159,28,0.12) 0%, rgba(255,159,28,0.75) 100%);
-  margin: 6px 0;
+  margin: 4px 0;
 }
 
 .oled-bottom-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  justify-content: flex-start;
+  gap: 8px;
 }
 .oled-cat-wrap {
   position: relative;
   display: inline-flex;
   align-items: center;
   min-width: 0;
+  max-width: 100%;
 }
 .oled-category {
   display: inline-flex;
@@ -599,7 +607,7 @@ html, body {
   border-radius: 3px;
   padding: 2px 7px 2px 4px;
   font-family: var(--font-mono);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: 0.1em;
   color: var(--amber);
@@ -607,7 +615,7 @@ html, body {
   text-transform: uppercase;
   cursor: pointer;
   transition: background 0.12s, border-color 0.12s, color 0.12s;
-  max-width: 310px;
+  max-width: 100%;
 }
 .oled-category:hover {
   background: rgba(255, 159, 28, 0.13);
@@ -2014,9 +2022,7 @@ select:focus, input:focus { border-color: var(--amber); }
               </button>
             </div>
 
-            <div class="oled-divider"></div>
-
-            <div class="oled-bottom-row">
+            <div class="oled-cat-row">
               <div class="oled-cat-wrap">
                 <button type="button" id="oled-category" class="oled-category" title="Click to filter presets by category" aria-haspopup="menu" aria-expanded="false">
                   <span id="oled-category-label">LEAD</span>
@@ -2025,6 +2031,11 @@ select:focus, input:focus { border-color: var(--amber); }
                 </button>
                 <div id="oled-cat-menu" class="oled-cat-menu" role="menu" aria-label="Filter presets by category"></div>
               </div>
+            </div>
+
+            <div class="oled-divider"></div>
+
+            <div class="oled-bottom-row">
               <div class="oled-quick-actions">
                 <button id="btn-oled-audition" class="oled-chip-btn">AUDITION C3</button>
                 <button id="btn-oled-fx" class="oled-chip-btn" data-page="fx">PRESET FX</button>
