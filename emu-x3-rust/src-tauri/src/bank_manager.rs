@@ -347,37 +347,47 @@ fn sanitize_filename(name: &str) -> String {
 // ==================== 4 FACTORY E-MU Z-PLANE SYNTH PRESETS ====================
 
 pub fn build_factory_presets() -> Vec<ChannelProgram> {
-    // 1. Z-Plane Acid Lead
+    // 1. Z-Plane Acid Lead (demonstrates E-MU Cord-to-Cord modulation: MIDI A -> Coord 01)
     let mut acid_slots = [ModMatrixSlot::default(); MOD_SLOTS];
     acid_slots[0] = ModMatrixSlot {
-        source: ModSource::Env2,
-        amount: 0.68,
+        source: ModSource::Lfo1,
+        amount: 0.12,
         dest: ModDest::FilterCutoff,
     };
     acid_slots[1] = ModMatrixSlot {
+        source: ModSource::MidiA,
+        amount: 0.85,
+        dest: ModDest::Coord01,
+    };
+    acid_slots[2] = ModMatrixSlot {
+        source: ModSource::Env2,
+        amount: 0.65,
+        dest: ModDest::FilterCutoff,
+    };
+    acid_slots[3] = ModMatrixSlot {
+        source: ModSource::MidiB,
+        amount: 0.80,
+        dest: ModDest::FilterResonance,
+    };
+    acid_slots[4] = ModMatrixSlot {
+        source: ModSource::MidiC,
+        amount: 0.90,
+        dest: ModDest::FilterMorph,
+    };
+    acid_slots[5] = ModMatrixSlot {
+        source: ModSource::MidiD,
+        amount: 0.75,
+        dest: ModDest::FilterDrive,
+    };
+    acid_slots[6] = ModMatrixSlot {
         source: ModSource::Velocity,
         amount: 0.42,
         dest: ModDest::FilterCutoff,
     };
-    acid_slots[2] = ModMatrixSlot {
-        source: ModSource::Lfo1,
-        amount: 0.35,
-        dest: ModDest::FilterMorph,
-    };
-    acid_slots[3] = ModMatrixSlot {
+    acid_slots[7] = ModMatrixSlot {
         source: ModSource::ModWheel,
-        amount: 0.25,
-        dest: ModDest::Pitch,
-    };
-    acid_slots[4] = ModMatrixSlot {
-        source: ModSource::MidiA,
-        amount: 0.85,
-        dest: ModDest::FilterMorph,
-    };
-    acid_slots[5] = ModMatrixSlot {
-        source: ModSource::MidiB,
-        amount: 0.70,
-        dest: ModDest::FilterCutoff,
+        amount: 0.35,
+        dest: ModDest::Coord01,
     };
 
     let acid_lead = ChannelProgram {

@@ -430,6 +430,48 @@ pub enum ModDest {
     SampleStart,
     Lfo1Rate,
     Lfo2Rate,
+    /// E-MU Cord-to-Cord modulation: modulates the amount of Modulation Matrix Slot 01..16
+    Coord01,
+    Coord02,
+    Coord03,
+    Coord04,
+    Coord05,
+    Coord06,
+    Coord07,
+    Coord08,
+    Coord09,
+    Coord10,
+    Coord11,
+    Coord12,
+    Coord13,
+    Coord14,
+    Coord15,
+    Coord16,
+}
+
+impl ModDest {
+    #[inline]
+    pub fn coord_target_index(self) -> Option<usize> {
+        match self {
+            Self::Coord01 => Some(0),
+            Self::Coord02 => Some(1),
+            Self::Coord03 => Some(2),
+            Self::Coord04 => Some(3),
+            Self::Coord05 => Some(4),
+            Self::Coord06 => Some(5),
+            Self::Coord07 => Some(6),
+            Self::Coord08 => Some(7),
+            Self::Coord09 => Some(8),
+            Self::Coord10 => Some(9),
+            Self::Coord11 => Some(10),
+            Self::Coord12 => Some(11),
+            Self::Coord13 => Some(12),
+            Self::Coord14 => Some(13),
+            Self::Coord15 => Some(14),
+            Self::Coord16 => Some(15),
+            _ => None,
+        }
+    }
 }
 
 impl Default for ModDest {
@@ -507,41 +549,76 @@ pub struct ModTotals {
 }
 
 #[inline]
+fn read_mod_source(source: ModSource, inp: &ModInputs<'_>) -> f32 {
+    match source {
+        ModSource::Off => 0.0,
+        ModSource::Velocity => inp.velocity,
+        ModSource::KeyTrack => inp.key_track,
+        ModSource::ModWheel => inp.mod_wheel,
+        ModSource::Aftertouch => inp.aftertouch,
+        ModSource::Env1 => inp.env1,
+        ModSource::Env2 => inp.env2,
+        ModSource::Env3 => inp.env3,
+        ModSource::Lfo1 => inp.lfo1,
+        ModSource::Lfo2 => inp.lfo2,
+        ModSource::MidiA => inp.macros[0],
+        ModSource::MidiB => inp.macros[1],
+        ModSource::MidiC => inp.macros[2],
+        ModSource::MidiD => inp.macros[3],
+        ModSource::MidiE => inp.macros[4],
+        ModSource::MidiF => inp.macros[5],
+        ModSource::MidiG => inp.macros[6],
+        ModSource::MidiH => inp.macros[7],
+        ModSource::MidiI => inp.macros[8],
+        ModSource::MidiJ => inp.macros[9],
+        ModSource::MidiK => inp.macros[10],
+        ModSource::MidiL => inp.macros[11],
+        ModSource::MidiM => inp.macros[12],
+        ModSource::MidiN => inp.macros[13],
+        ModSource::MidiO => inp.macros[14],
+        ModSource::MidiP => inp.macros[15],
+    }
+}
+
+/// Two-pass E-MU PatchCord evaluation (zero allocations):
+/// Pass 1 resolves Cord-to-Cord modulators (`Coord01`..`Coord16`), e.g. `MIDI A -> Coord 01` modulating `01 LFO -> FilterCutoff`.
+/// Pass 2 applies each slot's effective amount to its target audio parameter.
+#[inline]
 pub fn evaluate_mod_matrix(slots: &[ModMatrixSlot; MOD_SLOTS], inp: &ModInputs<'_>) -> ModTotals {
-    let mut out = ModTotals::default();
-    for slot in slots.iter() {
-        if slot.source == ModSource::Off || slot.dest == ModDest::Off || slot.amount.abs() < 1e-4 {
+    let mut eff_amounts = [0.0f32; MOD_SLOTS];
+    for i in 0..MOD_SLOTS {
+        eff_amounts[i] = slots[i].amount;
+    }
+
+    // Pass 1: Cord-to-Cord amount modulation (e.g., Slot 02: MIDI A -> Coord 01)
+    for (idx, slot) in slots.iter().enumerate() {
+        if slot.source == ModSource::Off || slot.amount.abs() < 1e-4 {
             continue;
         }
-        let src_val = match slot.source {
-            ModSource::Off => 0.0,
-            ModSource::Velocity => inp.velocity,
-            ModSource::KeyTrack => inp.key_track,
-            ModSource::ModWheel => inp.mod_wheel,
-            ModSource::Aftertouch => inp.aftertouch,
-            ModSource::Env1 => inp.env1,
-            ModSource::Env2 => inp.env2,
-            ModSource::Env3 => inp.env3,
-            ModSource::Lfo1 => inp.lfo1,
-            ModSource::Lfo2 => inp.lfo2,
-            ModSource::MidiA => inp.macros[0],
-            ModSource::MidiB => inp.macros[1],
-            ModSource::MidiC => inp.macros[2],
-            ModSource::MidiD => inp.macros[3],
-            ModSource::MidiE => inp.macros[4],
-            ModSource::MidiF => inp.macros[5],
-            ModSource::MidiG => inp.macros[6],
-            ModSource::MidiH => inp.macros[7],
-            ModSource::MidiI => inp.macros[8],
-            ModSource::MidiJ => inp.macros[9],
-            ModSource::MidiK => inp.macros[10],
-            ModSource::MidiL => inp.macros[11],
-            ModSource::MidiM => inp.macros[12],
-            ModSource::MidiN => inp.macros[13],
-            ModSource::MidiO => inp.macros[14],
-            ModSource::MidiP => inp.macros[15],
-        };
-        let v = src_val * slot.amount;
+        if let Some(target_idx) = slot.dest.coord_target_index() {
+            if target_idx < MOD_SLOTS && target_idx != idx {
+                let src_val = read_mod_source(slot.source, inp);
+                eff_amounts[target_idx] =
+                    (eff_amounts[target_idx] + src_val * slot.amount).clamp(-1.5, 1.5);
+            }
+        }
+    }
+
+    // Pass 2: Evaluate all parameter-destination cords using their modulated effective amounts
+    let mut out = ModTotals::default();
+    for (i, slot) in slots.iter().enumerate() {
+        if slot.source == ModSource::Off
+            || slot.dest == ModDest::Off
+            || slot.dest.coord_target_index().is_some()
+        {
+            continue;
+        }
+        let amt = eff_amounts[i];
+        if amt.abs() < 1e-4 {
+            continue;
+        }
+        let src_val = read_mod_source(slot.source, inp);
+        let v = src_val * amt;
         match slot.dest {
             ModDest::Off => {}
             ModDest::Pitch => out.pitch_semitones += v * 12.0,
@@ -554,6 +631,7 @@ pub fn evaluate_mod_matrix(slots: &[ModMatrixSlot; MOD_SLOTS], inp: &ModInputs<'
             ModDest::SampleStart => out.sample_start += v,
             ModDest::Lfo1Rate => out.lfo1_rate += v * 2.0,
             ModDest::Lfo2Rate => out.lfo2_rate += v * 2.0,
+            _ => {}
         }
     }
     out

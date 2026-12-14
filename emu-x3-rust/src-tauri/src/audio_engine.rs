@@ -119,8 +119,14 @@ pub struct TelemetryFrame {
 
 // ==================== MULTI-BUS & AUX FX CONFIG ====================
 
+fn default_master_gain() -> f32 {
+    1.0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BusMatrixConfig {
+    #[serde(default = "default_master_gain")]
+    pub master_gain: f32,
     pub bus_gains: [f32; NUM_STEREO_BUSES],
     pub bus_mutes: [bool; NUM_STEREO_BUSES],
     /// When true, buses exceeding physical device channel count downmix safely into MAIN 1/2.
@@ -141,6 +147,7 @@ pub struct BusMatrixConfig {
 impl Default for BusMatrixConfig {
     fn default() -> Self {
         Self {
+            master_gain: 1.0,
             bus_gains: [0.92; NUM_STEREO_BUSES],
             bus_mutes: [false; NUM_STEREO_BUSES],
             downmix_to_main: true,
@@ -626,11 +633,12 @@ impl RtDspState {
                 output[base + ch_off] = 0.0;
             }
 
+            let master = self.bus_cfg.master_gain.clamp(0.0, 1.5);
             for b in 0..NUM_STEREO_BUSES {
                 let (bl, br) = if self.bus_cfg.bus_mutes[b] {
                     (0.0, 0.0)
                 } else {
-                    let g = self.bus_cfg.bus_gains[b].clamp(0.0, 1.5);
+                    let g = self.bus_cfg.bus_gains[b].clamp(0.0, 1.5) * master;
                     (Self::soft_limit(buses[b].0 * g), Self::soft_limit(buses[b].1 * g))
                 };
 
