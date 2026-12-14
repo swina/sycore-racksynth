@@ -363,8 +363,8 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 4px 10px;
+  gap: 8px;
+  padding: 5px 10px;
   background: linear-gradient(180deg, #12161c 0%, #0b0e13 100%);
   border: 1px solid #232b36;
   border-radius: 3px;
@@ -374,20 +374,22 @@ html, body {
   display: flex;
   align-items: center;
   gap: 4px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 .nav-btn {
   background: linear-gradient(180deg, #1d232c 0%, #12161c 100%);
   color: var(--text-1);
   border: 1px solid #2b3441;
   border-radius: 2px;
-  padding: 5px 10px;
+  padding: 5px 9px;
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.05em;
   cursor: pointer;
   transition: all 0.08s;
+  white-space: nowrap;
 }
 .nav-btn:hover { color: var(--text-0); border-color: #4b596b; }
 .nav-btn.active {
@@ -400,46 +402,45 @@ html, body {
 .nav-right {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex-shrink: 0;
 }
-.mini-tel {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 252px;
-  min-width: 252px;
-  max-width: 252px;
+.top-tel {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  width: 104px;
+  min-width: 104px;
+  height: 44px;
   flex-shrink: 0;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 10px;
+  font-size: 9px;
+  line-height: 1.15;
   color: var(--text-1);
-  background: #06080b;
-  border: 1px solid #222a35;
-  padding: 4px 8px;
-  border-radius: 2px;
+  background: #040507;
+  border: 1px solid #353f4d;
+  padding: 3px 9px;
+  border-radius: 3px;
+  box-shadow: inset 0 2px 6px rgba(0,0,0,0.95);
   white-space: nowrap;
   overflow: hidden;
   contain: layout style;
 }
 .tel-seg {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 3px;
-  flex-shrink: 0;
+  justify-content: space-between;
+  gap: 6px;
 }
-.tel-sep { color: #313c4a; }
-.mini-tel b {
+.top-tel b {
   display: inline-block;
   color: var(--phosphor);
   text-align: right;
   font-variant-numeric: tabular-nums;
-  overflow: hidden;
+  text-shadow: 0 0 6px rgba(20, 241, 178, 0.35);
 }
-#rail-hw-ch { width: 32px; }
-#rail-voices { width: 46px; }
-#rail-cpu { width: 44px; }
 .diag-readout {
   font-size: 24px;
   font-weight: 700;
@@ -1070,6 +1071,136 @@ select:focus, input:focus { border-color: var(--amber); }
 .param-slider { width: 100%; height: 12px; accent-color: var(--amber); cursor: pointer; }
 .param-slider.phosphor { accent-color: var(--phosphor); }
 .param-slider.cyan { accent-color: var(--cyan); }
+
+/* ==================== CONTROL STYLE SWITCH (KNOBS / SLIDERS) & MINI POTENTIOMETERS ==================== */
+.ctrl-style-switch {
+  display: inline-flex;
+  align-items: center;
+  background: #05070a;
+  border: 1px solid #2b3646;
+  border-radius: 3px;
+  padding: 1px;
+  gap: 1px;
+}
+.ctrl-style-btn {
+  background: transparent;
+  border: none;
+  border-radius: 2px;
+  padding: 2px 7px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.ctrl-style-btn:hover { color: var(--text-0); }
+.ctrl-style-btn.active {
+  background: rgba(255, 159, 28, 0.18);
+  color: var(--amber-bright);
+  box-shadow: inset 0 0 0 1px rgba(255, 159, 28, 0.45);
+}
+
+.mini-knob {
+  display: none;
+  position: relative;
+  width: 42px;
+  height: 42px;
+  align-items: center;
+  justify-content: center;
+  cursor: ns-resize;
+  user-select: none;
+  flex-shrink: 0;
+  touch-action: none;
+}
+.mini-knob.compact {
+  width: 34px;
+  height: 34px;
+}
+.mini-knob-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+.mini-knob-cap {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, #3a424e, #151920, #424b58, #14181e, #363f4b, #171b22, #3a424e);
+  border: 1.5px solid #090b0e;
+  box-shadow:
+    inset 0 1.5px 2px rgba(255,255,255,0.22),
+    inset 0 -2px 4px rgba(0,0,0,0.85),
+    0 3px 8px rgba(0,0,0,0.8);
+  pointer-events: none;
+  transform: rotate(-135deg);
+}
+.mini-knob.compact .mini-knob-cap {
+  width: 19px;
+  height: 19px;
+}
+.mini-knob-cap::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #2c333d 0%, #12161b 72%, #090b0f 100%);
+  border: 1px solid rgba(255,255,255,0.07);
+}
+.mini-knob-cap::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 2px;
+  height: 7px;
+  background: var(--mk-accent, var(--amber-bright));
+  border-radius: 1px;
+  box-shadow: 0 0 5px var(--mk-accent, rgba(255, 180, 60, 0.9));
+}
+.mini-knob.compact .mini-knob-cap::after {
+  height: 5.5px;
+}
+.mini-knob:hover .mini-knob-cap,
+.mini-knob.dragging .mini-knob-cap {
+  border-color: var(--mk-accent, var(--amber));
+  box-shadow:
+    inset 0 1.5px 2px rgba(255,255,255,0.28),
+    0 0 8px rgba(255, 159, 28, 0.25),
+    0 3px 8px rgba(0,0,0,0.85);
+}
+
+#view-voice.ctrl-mode-knobs input.param-slider,
+#view-fx.ctrl-mode-knobs input.param-slider {
+  display: none;
+}
+#view-voice.ctrl-mode-knobs .mini-knob,
+#view-fx.ctrl-mode-knobs .mini-knob {
+  display: inline-flex;
+}
+#view-voice.ctrl-mode-knobs .param-row.has-mini-knob,
+#view-fx.ctrl-mode-knobs .param-row.has-mini-knob {
+  align-items: center;
+  gap: 2px;
+}
+#view-voice.ctrl-mode-knobs .param-row.has-mini-knob .param-label,
+#view-fx.ctrl-mode-knobs .param-row.has-mini-knob .param-label {
+  width: 100%;
+  font-size: 8.5px;
+}
+#view-fx.ctrl-mode-knobs .fx-mod-row {
+  grid-template-columns: 1fr auto 44px;
+  padding: 4px 8px;
+}
+#view-voice.ctrl-mode-knobs .voice-bottom-grid .panel-box {
+  gap: 5px;
+}
 
 /* PART MIXER (16-ROW HARDWARE TABLE: MIDI CH | MUTE | SOLO | PRESET NAME | OPEN ^ | VOLUME | PAN | AUX | EDIT) */
 #mixer-table-shell {
@@ -1961,7 +2092,11 @@ select:focus, input:focus { border-color: var(--amber); }
         <input id="rng-master-gain" class="master-fader" type="range" min="0" max="1.4" step="0.01" value="1" />
       </div>
 
-      <button id="btn-part-mixer" class="hw-btn" data-page="mixer">PART<br/>MIXER</button>
+      <div class="top-tel" aria-live="off" title="Active Hardware Outputs, Polyphony Voices &amp; DSP CPU Load">
+        <span class="tel-seg"><span>OUT</span><b id="rail-hw-ch">2CH</b></span>
+        <span class="tel-seg"><span>VOX</span><b id="rail-voices">0/128</b></span>
+        <span class="tel-seg"><span>CPU</span><b id="rail-cpu">0.0%</b></span>
+      </div>
 
       <div class="top-screws-col"><div class="screw"></div><div class="screw"></div></div>
     </header>
@@ -1976,19 +2111,11 @@ select:focus, input:focus { border-color: var(--amber); }
         <button class="nav-btn" data-page="routing">OUTPUT &amp; BUS MATRIX</button>
         <button class="nav-btn" data-page="keymap">KEYMAP &amp; ZONES</button>
         <button class="nav-btn" data-page="gen">PRESET GEN</button>
-        <button class="nav-btn" data-page="midi">MIDI SETTINGS</button>
-        <button class="nav-btn" data-page="audio">AUDIO SETTINGS</button>
+        <button id="btn-part-mixer" class="nav-btn" data-page="mixer">MIXER</button>
       </div>
       <div class="nav-right">
-        <button id="btn-nav-e4b" class="hw-btn active" style="padding:4px 9px;">IMPORT .E4B</button>
-        <button id="btn-nav-loadmulti" class="hw-btn" style="padding:4px 8px;">LOAD MULTI</button>
-        <div class="mini-tel" aria-live="off">
-          <span class="tel-seg"><span>OUT</span><b id="rail-hw-ch">2CH</b></span>
-          <span class="tel-sep">|</span>
-          <span class="tel-seg"><span>VOX</span><b id="rail-voices">0/128</b></span>
-          <span class="tel-sep">|</span>
-          <span class="tel-seg"><span>CPU</span><b id="rail-cpu">0.0%</b></span>
-        </div>
+        <button class="nav-btn" data-page="midi" title="MIDI Settings &amp; CC Macro Mapping">MIDI</button>
+        <button class="nav-btn" data-page="audio" title="Audio Interface &amp; Multi-Setup Settings">AUDIO</button>
       </div>
     </nav>
 
@@ -2154,7 +2281,13 @@ select:focus, input:focus { border-color: var(--amber); }
           <div class="panel-box">
             <div class="panel-head">
               <span class="panel-title">Z-PLANE SPECTRAL MORPH &amp; WAVEFORM</span>
-              <span id="viz-readout" class="mono" style="font-size:10px;color:var(--phosphor);">12-POLE</span>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span id="viz-readout" class="mono" style="font-size:10px;color:var(--phosphor);">12-POLE</span>
+                <div class="ctrl-style-switch" data-ctrl-switch="voice" title="Switch Voice &amp; Filter controls between Rotary Knobs and Sliders">
+                  <button type="button" class="ctrl-style-btn" data-ctrl-mode="knobs">KNOBS</button>
+                  <button type="button" class="ctrl-style-btn active" data-ctrl-mode="sliders">SLIDERS</button>
+                </div>
+              </div>
             </div>
             <div class="canvas-wrap">
               <canvas id="zplane-canvas" width="520" height="175"></canvas>
@@ -2233,6 +2366,10 @@ select:focus, input:focus { border-color: var(--amber); }
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
             <span id="fx-chain-target" style="color:var(--amber-bright);">CH 01 &middot; Z-PLANE ACID LEAD</span>
+            <div class="ctrl-style-switch" data-ctrl-switch="fx" title="Switch Preset FX controls between Rotary Knobs and Sliders">
+              <button type="button" class="ctrl-style-btn" data-ctrl-mode="knobs">KNOBS</button>
+              <button type="button" class="ctrl-style-btn active" data-ctrl-mode="sliders">SLIDERS</button>
+            </div>
             <button id="btn-fx-goto-mod" class="hw-btn" data-page="mod" style="padding:2px 8px;">OPEN MOD MATRIX</button>
           </div>
         </div>
@@ -3838,6 +3975,184 @@ select:focus, input:focus { border-color: var(--amber); }
     ).join('');
   }
 
+  // ==================== VOICE & FX ROTARY KNOBS / SLIDERS SWITCHER ====================
+  const CTRL_MODE_STORAGE_KEY = 'sycore_z16_param_ctrl_mode';
+  let paramCtrlMode = 'sliders';
+  const miniKnobRegistry = [];
+
+  function polarPoint(cx, cy, r, deg) {
+    const rad = ((deg - 90) * Math.PI) / 180;
+    return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
+  }
+
+  function describeSvgArc(cx, cy, r, startDeg, endDeg) {
+    if (Math.abs(endDeg - startDeg) < 0.5) return '';
+    const sDeg = Math.min(startDeg, endDeg);
+    const eDeg = Math.max(startDeg, endDeg);
+    const [x1, y1] = polarPoint(cx, cy, r, sDeg);
+    const [x2, y2] = polarPoint(cx, cy, r, eDeg);
+    const largeArc = (eDeg - sDeg) > 180 ? 1 : 0;
+    return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+  }
+
+  function updateMiniKnobVisual(entry) {
+    const raw = parseFloat(entry.input.value);
+    const val = Number.isFinite(raw) ? Math.max(entry.min, Math.min(entry.max, raw)) : entry.defaultVal;
+    const norm = entry.max > entry.min ? (val - entry.min) / (entry.max - entry.min) : 0;
+    const angle = -135 + norm * 270;
+    entry.capEl.style.transform = `rotate(${angle.toFixed(1)}deg)`;
+    const arcD = entry.bipolar
+      ? describeSvgArc(20, 20, 16.5, 0, angle)
+      : describeSvgArc(20, 20, 16.5, -135, angle);
+    entry.arcEl.setAttribute('d', arcD);
+  }
+
+  function syncAllMiniKnobs() {
+    for (let i = 0; i < miniKnobRegistry.length; i++) {
+      updateMiniKnobVisual(miniKnobRegistry[i]);
+    }
+  }
+
+  function applyParamControlMode(mode, persist = true) {
+    paramCtrlMode = mode === 'knobs' ? 'knobs' : 'sliders';
+    const isKnobs = paramCtrlMode === 'knobs';
+    ['view-voice', 'view-fx'].forEach((vid) => {
+      const el = document.getElementById(vid);
+      if (el) el.classList.toggle('ctrl-mode-knobs', isKnobs);
+    });
+    document.querySelectorAll('.ctrl-style-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.ctrlMode === paramCtrlMode);
+    });
+    if (persist) {
+      try { window.localStorage.setItem(CTRL_MODE_STORAGE_KEY, paramCtrlMode); } catch (_) {}
+    }
+    if (isKnobs) syncAllMiniKnobs();
+  }
+
+  function initViewParamKnobs() {
+    miniKnobRegistry.length = 0;
+    const trackD = describeSvgArc(20, 20, 16.5, -135, 135);
+    const sliders = document.querySelectorAll('#view-voice input.param-slider, #view-fx input.param-slider');
+
+    sliders.forEach((input) => {
+      if (input.dataset.miniKnobBound) return;
+      input.dataset.miniKnobBound = '1';
+
+      const min = parseFloat(input.min);
+      const max = parseFloat(input.max);
+      const step = parseFloat(input.step) || 0.01;
+      const defRaw = parseFloat(input.defaultValue || input.value);
+      const bipolar = min < 0 && max > 0;
+      const defaultVal = bipolar ? 0 : (Number.isFinite(defRaw) ? defRaw : min);
+      const accent = input.classList.contains('phosphor')
+        ? '#14f1b2'
+        : input.classList.contains('cyan')
+          ? '#22d3ee'
+          : '#ff9f1c';
+      const isCompact = Boolean(
+        input.closest('#env-lfo-container') ||
+        input.closest('.fx-mod-row') ||
+        input.closest('#view-voice .param-grid-2')
+      );
+
+      const knobEl = document.createElement('div');
+      knobEl.className = `mini-knob${isCompact ? ' compact' : ''}`;
+      knobEl.style.setProperty('--mk-accent', accent);
+      knobEl.title = 'Drag vertically (Shift = fine, Wheel = step, Double-click = reset)';
+      knobEl.innerHTML = `
+        <svg class="mini-knob-svg" viewBox="0 0 40 40" aria-hidden="true">
+          <path d="${trackD}" fill="none" stroke="#1f2835" stroke-width="2.6" stroke-linecap="round" />
+          ${bipolar ? '<line x1="20" y1="1.5" x2="20" y2="5.5" stroke="#5b6b80" stroke-width="1.4" stroke-linecap="round" />' : ''}
+          <path class="mini-knob-arc" d="" fill="none" stroke="${accent}" stroke-width="2.8" stroke-linecap="round" />
+        </svg>
+        <div class="mini-knob-cap"></div>
+      `;
+
+      const row = input.closest('.param-row');
+      if (row) row.classList.add('has-mini-knob');
+      input.insertAdjacentElement('afterend', knobEl);
+
+      const entry = {
+        input,
+        knobEl,
+        arcEl: knobEl.querySelector('.mini-knob-arc'),
+        capEl: knobEl.querySelector('.mini-knob-cap'),
+        min,
+        max,
+        step,
+        defaultVal,
+        bipolar,
+      };
+      miniKnobRegistry.push(entry);
+
+      const commitVal = (nextVal) => {
+        const clamped = Math.max(min, Math.min(max, nextVal));
+        const snapped = Math.round((clamped - min) / step) * step + min;
+        const decimals = (String(step).split('.')[1] || '').length;
+        const formatted = Math.max(min, Math.min(max, snapped)).toFixed(Math.min(4, decimals));
+        if (input.value !== formatted) {
+          input.value = formatted;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        updateMiniKnobVisual(entry);
+      };
+
+      input.addEventListener('input', () => updateMiniKnobVisual(entry));
+      input.addEventListener('change', () => updateMiniKnobVisual(entry));
+
+      knobEl.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const startY = e.clientY;
+        const parsedStart = parseFloat(input.value);
+        const startVal = Number.isFinite(parsedStart) ? parsedStart : defaultVal;
+        knobEl.classList.add('dragging');
+
+        const onMove = (ev) => {
+          const span = ev.shiftKey ? 480 : 130;
+          const dy = startY - ev.clientY;
+          commitVal(startVal + (dy / span) * (max - min));
+        };
+        const onUp = () => {
+          knobEl.classList.remove('dragging');
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      });
+
+      knobEl.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const dir = e.deltaY < 0 ? 1 : -1;
+        const mult = e.shiftKey ? 1 : Math.max(1, Math.round((max - min) / (step * 40)));
+        const parsedCur = parseFloat(input.value);
+        const cur = Number.isFinite(parsedCur) ? parsedCur : defaultVal;
+        commitVal(cur + dir * step * mult);
+      }, { passive: false });
+
+      knobEl.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        commitVal(defaultVal);
+      });
+
+      updateMiniKnobVisual(entry);
+    });
+
+    document.querySelectorAll('.ctrl-style-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        applyParamControlMode(btn.dataset.ctrlMode, true);
+      });
+    });
+
+    let savedMode = 'sliders';
+    try {
+      const stored = window.localStorage.getItem(CTRL_MODE_STORAGE_KEY);
+      if (stored === 'knobs' || stored === 'sliders') savedMode = stored;
+    } catch (_) {}
+    applyParamControlMode(savedMode, false);
+  }
+
   function renderMidiMacroCards() {
     const grid = document.getElementById('macro-cc-grid');
     if (!grid || !rackState) return;
@@ -4080,6 +4395,7 @@ select:focus, input:focus { border-color: var(--amber); }
 
     drawZPlaneCanvas('zplane-canvas', true);
     syncPresetFxView();
+    syncAllMiniKnobs();
     renderKeymapAndZones();
     renderBusMatrix();
     renderMidiMacroCards();
@@ -4290,6 +4606,7 @@ select:focus, input:focus { border-color: var(--amber); }
     });
 
     updatePresetFxLiveMeters();
+    syncAllMiniKnobs();
   }
 
   function updateEnvLabelsAndCurve(ei, env) {
@@ -5400,8 +5717,7 @@ select:focus, input:focus { border-color: var(--amber); }
       pushBusConfig();
     });
 
-    // Nav rail actions
-    document.getElementById('btn-nav-e4b').addEventListener('click', () => triggerOpenE4b(selectedCh));
+    // Multi-Setup & Preset Save/Load actions
     const doLoadMulti = async () => {
       if (!IS_TAURI) { showToast('Multi-Setup file loading runs in Tauri desktop build'); return; }
       try {
@@ -5414,7 +5730,6 @@ select:focus, input:focus { border-color: var(--amber); }
         }
       } catch (err) { showToast(String(err), true); }
     };
-    document.getElementById('btn-nav-loadmulti').addEventListener('click', doLoadMulti);
     document.getElementById('btn-audio-loadmulti').addEventListener('click', doLoadMulti);
     document.getElementById('btn-mx-save-multi').addEventListener('click', () => openSaveModal('multi'));
     document.getElementById('btn-audio-savemulti').addEventListener('click', () => openSaveModal('multi'));
@@ -7082,6 +7397,7 @@ select:focus, input:focus { border-color: var(--amber); }
     buildOledMeters();
     buildMainKnobs();
     initSelectorsAndEnvLfo();
+    initViewParamKnobs();
     initPresetGenerator();
     wireEvents();
 
