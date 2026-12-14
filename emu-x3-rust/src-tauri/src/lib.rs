@@ -1,0 +1,889 @@
+mod audio_engine;
+mod bank_manager;
+mod e4b_importer;
+mod midi_router;
+mod modulation_matrix;
+mod voice_engine;
+mod zplane_filter;
+
+use audio_engine::{
+    AudioCommand, AudioEngine, AudioHardwareInfo, BusMatrixConfig, TelemetryFrame,
+};
+use bank_manager::{BankManager, PresetSummary};
+use crossbeam_channel::bounded;
+use e4b_importer::{parse_e4b_bank, E4bBankSummary, ParsedE4bBank};
+use midi_router::{MidiDeviceList, MidiRouter};
+use modulation_matrix::{EnvParams, LfoParams, ModMatrixSlot, NUM_MACROS};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::DialogExt;
+use voice_engine::{
+    import_sfz_file, import_wav_folder, load_wav_file, ChannelMix, ChannelProgram, KeyZone,
+    SynthConfig, NUM_CHANNELS,
+};
+use zplane_filter::ZPlaneParams;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChannelSnapshot {
+    pub index: usize,
+    pub program: ChannelProgram,
+    pub mix: ChannelMix,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FullRackState {
+    pub channels: Vec<ChannelSnapshot>,
+    pub bus_config: BusMatrixConfig,
+    pub presets: Vec<PresetSummary>,
+    pub macro_ccs: [u8; NUM_MACROS],
+    pub macro_values: [f32; NUM_MACROS],
+    pub bpm: f32,
+}
+
+pub struct AppState {
+    pub audio: Arc<AudioEngine>,
+    pub midi: Arc<MidiRouter>,
+    pub bank: Arc<Mutex<BankManager>>,
+    pub loaded_e4b: Mutex<Option<ParsedE4bBank>>,
+}
+
+fn snapshot_rack(state: &AppState) -> FullRackState {
+    let chs = state.audio.shadow_channels.lock().unwrap();
+    let channels: Vec<ChannelSnapshot> = chs
+        .iter()
+        .enumerate()
+        .map(|(index, c)| ChannelSnapshot {
+            index,
+            program: c.program.clone(),
+            mix: c.mix,
+        })
+        .collect();
+    let bus_config = state.audio.shadow_bus_cfg.lock().unwrap().clone();
+    let presets = state.bank.lock().unwrap().list_presets();
+    let mut macro_ccs = [0u8; NUM_MACROS];
+    let mut macro_values = [0.0f32; NUM_MACROS];
+    for i in 0..NUM_MACROS {
+        macro_ccs[i] = state.audio.telemetry.macro_ccs[i].load(Ordering::Relaxed);
+        macro_values[i] =
+            (state.audio.telemetry.macro_values[i].load(Ordering::Relaxed) as f32) / 10000.0;
+    }
+    let bpm = (state.audio.telemetry.bpm_hundredths.load(Ordering::Relaxed) as f32) / 100.0;
+    FullRackState {
+        channels,
+        bus_config,
+        presets,
+        macro_ccs,
+        macro_values,
+        bpm,
+    }
+}
+
+fn apply_channel_program(audio: &AudioEngine, channel: usize, program: ChannelProgram) {
+    if channel >= NUM_CHANNELS {
+        return;
+    }
+    {
+        let mut chs = audio.shadow_channels.lock().unwrap();
+        chs[channel].program = program.clone();
+    }
+    audio.send(AudioCommand::SetChannelProgram {
+        channel,
+        program: Box::new(program),
+    });
+}
+
+// ==================== TAURI IPC COMMANDS ====================
+
+#[tauri::command]
+fn subscribe_telemetry(state: State<'_, AppState>, on_frame: Channel<TelemetryFrame>) {
+    let tel = Arc::clone(&state.audio.telemetry);
+    thread::spawn(move || loop {
+        let frame = tel.snapshot();
+        if on_frame.send(frame).is_err() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(16));
+    });
+}
+
+#[tauri::command]
+fn get_full_state(state: State<'_, AppState>) -> FullRackState {
+    snapshot_rack(&state)
+}
+
+#[tauri::command]
+fn audio_get_info(state: State<'_, AppState>) -> AudioHardwareInfo {
+    state.audio.get_hardware_info()
+}
+
+#[tauri::command]
+fn audio_list_driver_devices(driver: String) -> Vec<audio_engine::AudioDeviceInfo> {
+    AudioEngine::list_devices(Some(&driver))
+}
+
+#[tauri::command]
+fn audio_configure(
+    state: State<'_, AppState>,
+    driver: Option<String>,
+    device: Option<String>,
+    sample_rate: u32,
+    buffer_size: u32,
+) -> Result<AudioHardwareInfo, String> {
+    state
+        .audio
+        .configure(driver, device, sample_rate, buffer_size)
+}
+
+#[tauri::command]
+fn midi_list_devices(state: State<'_, AppState>) -> MidiDeviceList {
+    state.midi.list_inputs()
+}
+
+#[tauri::command]
+fn midi_connect_in(state: State<'_, AppState>, port_name: String) -> Result<String, String> {
+    state.midi.connect_input(&port_name)
+}
+
+#[tauri::command]
+fn midi_panic(state: State<'_, AppState>) {
+    state.audio.send(AudioCommand::Panic);
+}
+
+#[tauri::command]
+fn set_bpm(state: State<'_, AppState>, bpm: f32) {
+    state.audio.send(AudioCommand::SetBpm(bpm));
+}
+
+#[tauri::command]
+fn macro_set_value(state: State<'_, AppState>, index: usize, value: f32) {
+    if index < NUM_MACROS {
+        state
+            .audio
+            .send(AudioCommand::SetMacroValue { index, value });
+    }
+}
+
+#[tauri::command]
+fn macro_set_cc(state: State<'_, AppState>, index: usize, cc: u8) {
+    if index < NUM_MACROS {
+        state.audio.telemetry.macro_ccs[index].store(cc.min(127), Ordering::Relaxed);
+    }
+}
+
+#[tauri::command]
+fn midi_arm_macro_learn(state: State<'_, AppState>, index: Option<u8>) {
+    let val = match index {
+        Some(i) if (i as usize) < NUM_MACROS => i as i32,
+        _ => -1,
+    };
+    state
+        .audio
+        .telemetry
+        .learn_armed_macro
+        .store(val, Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn channel_set_mix(state: State<'_, AppState>, channel: usize, mix: ChannelMix) {
+    if channel < NUM_CHANNELS {
+        state.audio.shadow_channels.lock().unwrap()[channel].mix = mix;
+        state.audio.send(AudioCommand::SetChannelMix { channel, mix });
+    }
+}
+
+#[tauri::command]
+fn channel_set_filter(state: State<'_, AppState>, channel: usize, filter: ZPlaneParams) {
+    if channel < NUM_CHANNELS {
+        state.audio.shadow_channels.lock().unwrap()[channel]
+            .program
+            .filter = filter;
+        state
+            .audio
+            .send(AudioCommand::SetChannelFilter { channel, filter });
+    }
+}
+
+#[tauri::command]
+fn channel_set_synth(state: State<'_, AppState>, channel: usize, synth: SynthConfig) {
+    if channel < NUM_CHANNELS {
+        state.audio.shadow_channels.lock().unwrap()[channel]
+            .program
+            .synth = synth;
+        state
+            .audio
+            .send(AudioCommand::SetChannelSynth { channel, synth });
+    }
+}
+
+#[tauri::command]
+fn channel_set_env(state: State<'_, AppState>, channel: usize, env_idx: u8, env: EnvParams) {
+    if channel < NUM_CHANNELS {
+        {
+            let mut chs = state.audio.shadow_channels.lock().unwrap();
+            match env_idx {
+                0 => chs[channel].program.env1 = env,
+                1 => chs[channel].program.env2 = env,
+                _ => chs[channel].program.env3 = env,
+            }
+        }
+        state.audio.send(AudioCommand::SetChannelEnv {
+            channel,
+            env_idx,
+            env,
+        });
+    }
+}
+
+#[tauri::command]
+fn channel_set_lfo(state: State<'_, AppState>, channel: usize, lfo_idx: u8, lfo: LfoParams) {
+    if channel < NUM_CHANNELS {
+        {
+            let mut chs = state.audio.shadow_channels.lock().unwrap();
+            if lfo_idx == 0 {
+                chs[channel].program.lfo1 = lfo;
+            } else {
+                chs[channel].program.lfo2 = lfo;
+            }
+        }
+        state.audio.send(AudioCommand::SetChannelLfo {
+            channel,
+            lfo_idx,
+            lfo,
+        });
+    }
+}
+
+#[tauri::command]
+fn channel_set_mod_slot(
+    state: State<'_, AppState>,
+    channel: usize,
+    slot_idx: usize,
+    slot: ModMatrixSlot,
+) {
+    if channel < NUM_CHANNELS && slot_idx < 16 {
+        state.audio.shadow_channels.lock().unwrap()[channel]
+            .program
+            .mod_matrix[slot_idx] = slot;
+        state.audio.send(AudioCommand::SetChannelModSlot {
+            channel,
+            slot_idx,
+            slot,
+        });
+    }
+}
+
+#[tauri::command]
+fn channel_trigger_note(
+    state: State<'_, AppState>,
+    channel: usize,
+    note: u8,
+    velocity: u8,
+    note_on: bool,
+) {
+    if channel >= NUM_CHANNELS {
+        return;
+    }
+    if note_on {
+        state.audio.send(AudioCommand::NoteOn {
+            channel,
+            note,
+            velocity,
+        });
+    } else {
+        state.audio.send(AudioCommand::NoteOff { channel, note });
+    }
+}
+
+#[tauri::command]
+fn bus_set_config(state: State<'_, AppState>, config: BusMatrixConfig) {
+    *state.audio.shadow_bus_cfg.lock().unwrap() = config.clone();
+    state.audio.send(AudioCommand::SetBusConfig(config));
+}
+
+#[tauri::command]
+fn channel_update_zone(
+    state: State<'_, AppState>,
+    channel: usize,
+    zone_index: usize,
+    low_key: u8,
+    high_key: u8,
+    root_key: u8,
+    low_vel: u8,
+    high_vel: u8,
+    tune_semitones: i8,
+    fine_cents: i8,
+    volume: f32,
+    pan: f32,
+    sample_start: usize,
+    loop_enabled: bool,
+    loop_start: usize,
+    loop_end: usize,
+) -> Result<ChannelSnapshot, String> {
+    if channel >= NUM_CHANNELS {
+        return Err("Invalid channel".to_string());
+    }
+    let updated_prog = {
+        let mut chs = state.audio.shadow_channels.lock().unwrap();
+        let prog = &mut chs[channel].program;
+        let z = prog
+            .zones
+            .get_mut(zone_index)
+            .ok_or_else(|| "Zone index out of range".to_string())?;
+        z.low_key = low_key.min(127);
+        z.high_key = high_key.min(127).max(z.low_key);
+        z.root_key = root_key.min(127);
+        z.low_vel = low_vel.min(127);
+        z.high_vel = high_vel.min(127).max(z.low_vel);
+        z.tune_semitones = tune_semitones.clamp(-36, 36);
+        z.fine_cents = fine_cents.clamp(-100, 100);
+        z.volume = volume.clamp(0.0, 2.0);
+        z.pan = pan.clamp(-1.0, 1.0);
+        let max_f = z.sample_frames.saturating_sub(1);
+        z.sample_start = sample_start.min(max_f);
+        z.loop_enabled = loop_enabled;
+        z.loop_end = loop_end.min(max_f);
+        z.loop_start = loop_start.min(z.loop_end.saturating_sub(1));
+        prog.clone()
+    };
+    state.audio.send(AudioCommand::SetChannelProgram {
+        channel,
+        program: Box::new(updated_prog.clone()),
+    });
+    let mix = state.audio.shadow_channels.lock().unwrap()[channel].mix;
+    Ok(ChannelSnapshot {
+        index: channel,
+        program: updated_prog,
+        mix,
+    })
+}
+
+#[tauri::command]
+fn channel_remove_zone(
+    state: State<'_, AppState>,
+    channel: usize,
+    zone_index: usize,
+) -> Result<ChannelSnapshot, String> {
+    if channel >= NUM_CHANNELS {
+        return Err("Invalid channel".to_string());
+    }
+    let updated_prog = {
+        let mut chs = state.audio.shadow_channels.lock().unwrap();
+        let prog = &mut chs[channel].program;
+        if zone_index < prog.zones.len() {
+            prog.zones.remove(zone_index);
+        }
+        if prog.zones.is_empty() {
+            prog.synth.use_samples = false;
+        }
+        prog.clone()
+    };
+    state.audio.send(AudioCommand::SetChannelProgram {
+        channel,
+        program: Box::new(updated_prog.clone()),
+    });
+    let mix = state.audio.shadow_channels.lock().unwrap()[channel].mix;
+    Ok(ChannelSnapshot {
+        index: channel,
+        program: updated_prog,
+        mix,
+    })
+}
+
+#[tauri::command]
+async fn channel_add_wav_zone_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    channel: usize,
+) -> Result<Option<ChannelSnapshot>, String> {
+    if channel >= NUM_CHANNELS {
+        return Err("Invalid channel".to_string());
+    }
+    let app_clone = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app_clone
+            .dialog()
+            .file()
+            .add_filter("WAV Audio", &["wav", "WAV"])
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| format!("Dialog error: {}", e))?;
+
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path_buf = file_path
+        .into_path()
+        .map_err(|e| format!("Invalid path: {}", e))?;
+    let sample = load_wav_file(&path_buf)?;
+    let root = voice_engine::parse_note_from_filename(&sample.name).unwrap_or(60);
+
+    let updated_prog = {
+        let mut chs = state.audio.shadow_channels.lock().unwrap();
+        let prog = &mut chs[channel].program;
+        let next_id = prog.zones.iter().map(|z| z.id).max().unwrap_or(0) + 1;
+        prog.zones
+            .push(KeyZone::from_sample(next_id, sample, 0, 127, root));
+        prog.synth.use_samples = true;
+        prog.clone()
+    };
+    state.audio.send(AudioCommand::SetChannelProgram {
+        channel,
+        program: Box::new(updated_prog.clone()),
+    });
+    let mix = state.audio.shadow_channels.lock().unwrap()[channel].mix;
+    Ok(Some(ChannelSnapshot {
+        index: channel,
+        program: updated_prog,
+        mix,
+    }))
+}
+
+#[tauri::command]
+async fn channel_load_sfz_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    channel: usize,
+) -> Result<Option<ChannelSnapshot>, String> {
+    if channel >= NUM_CHANNELS {
+        return Err("Invalid channel".to_string());
+    }
+    let app_clone = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app_clone
+            .dialog()
+            .file()
+            .add_filter("SFZ Multisample", &["sfz", "SFZ"])
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| format!("Dialog error: {}", e))?;
+
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path_buf = file_path
+        .into_path()
+        .map_err(|e| format!("Invalid path: {}", e))?;
+    let prog = import_sfz_file(&path_buf)?;
+    apply_channel_program(&state.audio, channel, prog.clone());
+    let mix = state.audio.shadow_channels.lock().unwrap()[channel].mix;
+    Ok(Some(ChannelSnapshot {
+        index: channel,
+        program: prog,
+        mix,
+    }))
+}
+
+#[tauri::command]
+async fn channel_load_wav_folder_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    channel: usize,
+) -> Result<Option<ChannelSnapshot>, String> {
+    if channel >= NUM_CHANNELS {
+        return Err("Invalid channel".to_string());
+    }
+    let app_clone = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app_clone.dialog().file().blocking_pick_folder()
+    })
+    .await
+    .map_err(|e| format!("Dialog error: {}", e))?;
+
+    let Some(folder_path) = picked else {
+        return Ok(None);
+    };
+    let path_buf = folder_path
+        .into_path()
+        .map_err(|e| format!("Invalid folder path: {}", e))?;
+    let prog = import_wav_folder(&path_buf)?;
+    apply_channel_program(&state.audio, channel, prog.clone());
+    let mix = state.audio.shadow_channels.lock().unwrap()[channel].mix;
+    Ok(Some(ChannelSnapshot {
+        index: channel,
+        program: prog,
+        mix,
+    }))
+}
+
+// ==================== E-MU .E4B BANK IMPORTER COMMANDS ====================
+
+#[tauri::command]
+async fn e4b_open_bank_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<E4bBankSummary>, String> {
+    let app_clone = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app_clone
+            .dialog()
+            .file()
+            .add_filter("E-MU E4 Bank (.e4b)", &["e4b", "E4B", "e4", "E4"])
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| format!("Dialog error: {}", e))?;
+
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path_buf = file_path
+        .into_path()
+        .map_err(|e| format!("Invalid E4B path: {}", e))?;
+
+    let parsed = tauri::async_runtime::spawn_blocking(move || parse_e4b_bank(&path_buf))
+        .await
+        .map_err(|e| format!("E4B worker error: {}", e))??;
+
+    let summary = parsed.summary.clone();
+    *state.loaded_e4b.lock().unwrap() = Some(parsed);
+    Ok(Some(summary))
+}
+
+#[tauri::command]
+fn e4b_load_preset_to_channel(
+    state: State<'_, AppState>,
+    preset_index: usize,
+    channel: usize,
+) -> Result<ChannelSnapshot, String> {
+    if channel >= NUM_CHANNELS {
+        return Err("Invalid channel".to_string());
+    }
+    let prog = {
+        let guard = state.loaded_e4b.lock().unwrap();
+        let bank = guard
+            .as_ref()
+            .ok_or_else(|| "No E4B bank currently loaded".to_string())?;
+        bank.programs
+            .get(preset_index)
+            .cloned()
+            .ok_or_else(|| "E4B preset index out of range".to_string())?
+    };
+    apply_channel_program(&state.audio, channel, prog.clone());
+    let mix = state.audio.shadow_channels.lock().unwrap()[channel].mix;
+    Ok(ChannelSnapshot {
+        index: channel,
+        program: prog,
+        mix,
+    })
+}
+
+#[tauri::command]
+fn e4b_load_bank_to_multi(state: State<'_, AppState>) -> Result<FullRackState, String> {
+    let programs = {
+        let guard = state.loaded_e4b.lock().unwrap();
+        let bank = guard
+            .as_ref()
+            .ok_or_else(|| "No E4B bank currently loaded".to_string())?;
+        bank.programs.clone()
+    };
+    for (ch, prog) in programs.into_iter().take(NUM_CHANNELS).enumerate() {
+        apply_channel_program(&state.audio, ch, prog);
+    }
+    Ok(snapshot_rack(&state))
+}
+
+// ==================== PRESET & MULTI-SETUP BANK COMMANDS ====================
+
+#[tauri::command]
+fn preset_load_to_channel(
+    state: State<'_, AppState>,
+    channel: usize,
+    preset_index: usize,
+) -> Result<ChannelSnapshot, String> {
+    if channel >= NUM_CHANNELS {
+        return Err("Invalid channel".to_string());
+    }
+    let prog = state.bank.lock().unwrap().load_preset_by_index(preset_index)?;
+    apply_channel_program(&state.audio, channel, prog.clone());
+    let mix = state.audio.shadow_channels.lock().unwrap()[channel].mix;
+    Ok(ChannelSnapshot {
+        index: channel,
+        program: prog,
+        mix,
+    })
+}
+
+#[tauri::command]
+async fn preset_load_json_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    channel: usize,
+) -> Result<Option<ChannelSnapshot>, String> {
+    if channel >= NUM_CHANNELS {
+        return Err("Invalid channel".to_string());
+    }
+    let app_clone = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app_clone
+            .dialog()
+            .file()
+            .add_filter("EMU-X3 Preset", &["json"])
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| format!("Dialog error: {}", e))?;
+
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path_buf = file_path
+        .into_path()
+        .map_err(|e| format!("Invalid path: {}", e))?;
+    let prog = state.bank.lock().unwrap().load_preset_from_path(&path_buf)?;
+    apply_channel_program(&state.audio, channel, prog.clone());
+    let mix = state.audio.shadow_channels.lock().unwrap()[channel].mix;
+    Ok(Some(ChannelSnapshot {
+        index: channel,
+        program: prog,
+        mix,
+    }))
+}
+
+#[tauri::command]
+async fn preset_save_channel_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    channel: usize,
+    preset_name: String,
+    collect_samples: bool,
+) -> Result<Option<String>, String> {
+    if channel >= NUM_CHANNELS {
+        return Err("Invalid channel".to_string());
+    }
+    let mut prog = state.audio.shadow_channels.lock().unwrap()[channel]
+        .program
+        .clone();
+    if !preset_name.trim().is_empty() {
+        prog.name = preset_name.trim().to_string();
+        state.audio.shadow_channels.lock().unwrap()[channel]
+            .program
+            .name = prog.name.clone();
+    }
+
+    let default_dir = state.bank.lock().unwrap().presets_dir.clone();
+    let default_name = format!("{}.json", prog.name.replace(' ', "_"));
+    let app_clone = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app_clone
+            .dialog()
+            .file()
+            .set_directory(default_dir)
+            .set_file_name(default_name)
+            .add_filter("EMU-X3 Channel Preset", &["json"])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|e| format!("Dialog error: {}", e))?;
+
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path_buf = file_path
+        .into_path()
+        .map_err(|e| format!("Invalid save path: {}", e))?;
+    let saved = state
+        .bank
+        .lock()
+        .unwrap()
+        .save_channel_preset(&path_buf, &prog, collect_samples)?;
+    Ok(Some(saved))
+}
+
+#[tauri::command]
+async fn multi_save_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    multi_name: String,
+    collect_samples: bool,
+) -> Result<Option<String>, String> {
+    let default_dir = state.bank.lock().unwrap().multis_dir.clone();
+    let clean_name = if multi_name.trim().is_empty() {
+        "EMU_X3_Multi".to_string()
+    } else {
+        multi_name.trim().to_string()
+    };
+    let file_name = format!("{}.json", clean_name.replace(' ', "_"));
+    let app_clone = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app_clone
+            .dialog()
+            .file()
+            .set_directory(default_dir)
+            .set_file_name(file_name)
+            .add_filter("EMU-X3 Multi-Setup", &["json"])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|e| format!("Dialog error: {}", e))?;
+
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path_buf = file_path
+        .into_path()
+        .map_err(|e| format!("Invalid save path: {}", e))?;
+
+    let chs = state.audio.shadow_channels.lock().unwrap().clone();
+    let bus_cfg = state.audio.shadow_bus_cfg.lock().unwrap().clone();
+    let bpm = (state.audio.telemetry.bpm_hundredths.load(Ordering::Relaxed) as f32) / 100.0;
+    let mut macro_ccs = [0u8; NUM_MACROS];
+    let mut macro_vals = [0.0f32; NUM_MACROS];
+    for i in 0..NUM_MACROS {
+        macro_ccs[i] = state.audio.telemetry.macro_ccs[i].load(Ordering::Relaxed);
+        macro_vals[i] =
+            (state.audio.telemetry.macro_values[i].load(Ordering::Relaxed) as f32) / 10000.0;
+    }
+
+    let saved = state.bank.lock().unwrap().save_multi_setup(
+        &path_buf,
+        clean_name,
+        bpm,
+        &chs,
+        &bus_cfg,
+        &macro_ccs,
+        &macro_vals,
+        collect_samples,
+    )?;
+    Ok(Some(saved))
+}
+
+#[tauri::command]
+async fn multi_load_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<FullRackState>, String> {
+    let default_dir = state.bank.lock().unwrap().multis_dir.clone();
+    let app_clone = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app_clone
+            .dialog()
+            .file()
+            .set_directory(default_dir)
+            .add_filter("EMU-X3 Multi-Setup", &["json"])
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| format!("Dialog error: {}", e))?;
+
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path_buf = file_path
+        .into_path()
+        .map_err(|e| format!("Invalid load path: {}", e))?;
+
+    let setup = state.bank.lock().unwrap().load_multi_setup(Path::new(&path_buf))?;
+
+    state.audio.send(AudioCommand::SetBpm(setup.bpm));
+    *state.audio.shadow_bus_cfg.lock().unwrap() = setup.bus_config.clone();
+    state
+        .audio
+        .send(AudioCommand::SetBusConfig(setup.bus_config));
+
+    for (i, m) in setup.macros.iter().take(NUM_MACROS).enumerate() {
+        state.audio.telemetry.macro_ccs[i].store(m.cc.min(127), Ordering::Relaxed);
+        state.audio.send(AudioCommand::SetMacroValue {
+            index: i,
+            value: m.value,
+        });
+    }
+
+    for (ch_idx, entry) in setup.channels.into_iter().take(NUM_CHANNELS).enumerate() {
+        apply_channel_program(&state.audio, ch_idx, entry.program);
+        state.audio.shadow_channels.lock().unwrap()[ch_idx].mix = entry.mix;
+        state.audio.send(AudioCommand::SetChannelMix {
+            channel: ch_idx,
+            mix: entry.mix,
+        });
+    }
+
+    Ok(Some(snapshot_rack(&state)))
+}
+
+// ==================== TAURI ENTRYPOINT ====================
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let data_dir = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| std::env::current_dir().unwrap_or_default().join("emu_x3_data"));
+            let bank = Arc::new(Mutex::new(BankManager::new(data_dir)));
+            let initial_channels = bank.lock().unwrap().build_initial_channels();
+            let audio = Arc::new(AudioEngine::new(initial_channels));
+
+            let (pc_tx, pc_rx) = bounded::<(usize, u8)>(64);
+            let midi = Arc::new(MidiRouter::new(
+                audio.cmd_tx.clone(),
+                pc_tx,
+                Arc::clone(&audio.telemetry),
+            ));
+
+            // Background worker handling MIDI Program Change (0xC0) without locking MIDI/Audio threads
+            let audio_pc = Arc::clone(&audio);
+            let bank_pc = Arc::clone(&bank);
+            thread::spawn(move || {
+                while let Ok((channel, pc)) = pc_rx.recv() {
+                    if let Ok(prog) = bank_pc.lock().unwrap().load_preset_by_index(pc as usize) {
+                        apply_channel_program(&audio_pc, channel, prog);
+                    }
+                }
+            });
+
+            app.manage(AppState {
+                audio,
+                midi,
+                bank,
+                loaded_e4b: Mutex::new(None),
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            subscribe_telemetry,
+            get_full_state,
+            audio_get_info,
+            audio_list_driver_devices,
+            audio_configure,
+            midi_list_devices,
+            midi_connect_in,
+            midi_panic,
+            set_bpm,
+            macro_set_value,
+            macro_set_cc,
+            midi_arm_macro_learn,
+            channel_set_mix,
+            channel_set_filter,
+            channel_set_synth,
+            channel_set_env,
+            channel_set_lfo,
+            channel_set_mod_slot,
+            channel_trigger_note,
+            bus_set_config,
+            channel_update_zone,
+            channel_remove_zone,
+            channel_add_wav_zone_dialog,
+            channel_load_sfz_dialog,
+            channel_load_wav_folder_dialog,
+            e4b_open_bank_dialog,
+            e4b_load_preset_to_channel,
+            e4b_load_bank_to_multi,
+            preset_load_to_channel,
+            preset_load_json_dialog,
+            preset_save_channel_dialog,
+            multi_save_dialog,
+            multi_load_dialog,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running EMU-X3 RUST");
+}

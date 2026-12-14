@@ -1,0 +1,657 @@
+use crate::audio_engine::BusMatrixConfig;
+use crate::modulation_matrix::{
+    default_macros, EnvParams, LfoParams, LfoSyncDiv, LfoWave, MacroControl, ModDest,
+    ModMatrixSlot, ModSource, MOD_SLOTS,
+};
+use crate::voice_engine::{
+    load_wav_file, ChannelMix, ChannelProgram, ChannelRuntime, OutputBus, SynthConfig,
+    SynthWaveform, NUM_CHANNELS,
+};
+use crate::zplane_filter::{FilterModel, ZPlaneParams};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PresetSummary {
+    pub index: usize,
+    pub name: String,
+    pub category: String,
+    pub file_path: String,
+    pub is_factory: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MultiChannelEntry {
+    pub program: ChannelProgram,
+    pub mix: ChannelMix,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MultiSetup {
+    pub name: String,
+    pub bpm: f32,
+    pub channels: Vec<MultiChannelEntry>,
+    pub bus_config: BusMatrixConfig,
+    pub macros: Vec<MacroControl>,
+}
+
+pub struct BankManager {
+    pub presets_dir: PathBuf,
+    pub multis_dir: PathBuf,
+    pub factory_presets: Vec<ChannelProgram>,
+}
+
+impl BankManager {
+    pub fn new(base_dir: PathBuf) -> Self {
+        let presets_dir = base_dir.join("presets");
+        let multis_dir = base_dir.join("multis");
+        let _ = fs::create_dir_all(&presets_dir);
+        let _ = fs::create_dir_all(&multis_dir);
+
+        let factory_presets = build_factory_presets();
+
+        // Write factory presets on first launch if presets directory is empty
+        for (idx, preset) in factory_presets.iter().enumerate() {
+            let fname = format!("{:02}_{}.json", idx + 1, sanitize_filename(&preset.name));
+            let p = presets_dir.join(fname);
+            if !p.exists() {
+                if let Ok(json) = serde_json::to_string_pretty(preset) {
+                    let _ = fs::write(&p, json);
+                }
+            }
+        }
+
+        Self {
+            presets_dir,
+            multis_dir,
+            factory_presets,
+        }
+    }
+
+    /// Creates the default 16-channel Multi-Rack preloaded with the 4 ready-to-play factory synth presets on CH 01–04.
+    pub fn build_initial_channels(&self) -> [ChannelRuntime; NUM_CHANNELS] {
+        std::array::from_fn(|i| {
+            let mut ch = ChannelRuntime::default();
+            if i < self.factory_presets.len() {
+                ch.program = self.factory_presets[i].clone();
+            } else {
+                ch.program = self.factory_presets[i % self.factory_presets.len()].clone();
+                ch.program.name = format!("Init Ch {:02}", i + 1);
+                ch.program.category = "Init".to_string();
+            }
+            // Spread initial factory channels onto clean defaults
+            ch.mix.output_bus = OutputBus::Stereo1_2;
+            ch.mix.level = if i < 4 { 0.86 } else { 0.80 };
+            ch
+        })
+    }
+
+    pub fn list_presets(&self) -> Vec<PresetSummary> {
+        let mut out = Vec::new();
+        let mut files: Vec<PathBuf> = fs::read_dir(&self.presets_dir)
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_file()
+                    && p.extension()
+                        .and_then(|e| e.to_str())
+                        .map(|e| e.eq_ignore_ascii_case("json"))
+                        .unwrap_or(false)
+            })
+            .collect();
+        files.sort();
+
+        for (idx, path) in files.iter().enumerate() {
+            if let Ok(text) = fs::read_to_string(path) {
+                if let Ok(prog) = serde_json::from_str::<ChannelProgram>(&text) {
+                    out.push(PresetSummary {
+                        index: idx,
+                        name: prog.name,
+                        category: prog.category,
+                        file_path: path.to_string_lossy().to_string(),
+                        is_factory: idx < self.factory_presets.len(),
+                    });
+                }
+            }
+        }
+
+        if out.is_empty() {
+            for (idx, prog) in self.factory_presets.iter().enumerate() {
+                out.push(PresetSummary {
+                    index: idx,
+                    name: prog.name.clone(),
+                    category: prog.category.clone(),
+                    file_path: format!("factory://{}", idx),
+                    is_factory: true,
+                });
+            }
+        }
+        out
+    }
+
+    pub fn load_preset_by_index(&self, pc_index: usize) -> Result<ChannelProgram, String> {
+        let list = self.list_presets();
+        if list.is_empty() {
+            return Err("No presets available".to_string());
+        }
+        let chosen = &list[pc_index % list.len()];
+        if let Some(rest) = chosen.file_path.strip_prefix("factory://") {
+            let fi = rest.parse::<usize>().unwrap_or(0);
+            return Ok(self.factory_presets[fi % self.factory_presets.len()].clone());
+        }
+        load_channel_preset_from_path(Path::new(&chosen.file_path))
+    }
+
+    pub fn load_preset_from_path(&self, path: &Path) -> Result<ChannelProgram, String> {
+        load_channel_preset_from_path(path)
+    }
+
+    pub fn save_channel_preset(
+        &self,
+        path: &Path,
+        program: &ChannelProgram,
+        collect_samples: bool,
+    ) -> Result<String, String> {
+        let mut to_save = program.clone();
+        if collect_samples {
+            collect_zone_samples(&mut to_save, path)?;
+        }
+        let json = serde_json::to_string_pretty(&to_save)
+            .map_err(|e| format!("Failed to serialize preset: {}", e))?;
+        fs::write(path, json).map_err(|e| format!("Failed to write preset: {}", e))?;
+        Ok(path.to_string_lossy().to_string())
+    }
+
+    pub fn save_multi_setup(
+        &self,
+        path: &Path,
+        name: String,
+        bpm: f32,
+        channels: &[ChannelRuntime; NUM_CHANNELS],
+        bus_config: &BusMatrixConfig,
+        macro_ccs: &[u8; 16],
+        macro_vals: &[f32; 16],
+        collect_samples: bool,
+    ) -> Result<String, String> {
+        let mut entries = Vec::with_capacity(NUM_CHANNELS);
+        for ch in channels.iter() {
+            let mut prog = ch.program.clone();
+            if collect_samples {
+                collect_zone_samples(&mut prog, path)?;
+            }
+            entries.push(MultiChannelEntry {
+                program: prog,
+                mix: ch.mix,
+            });
+        }
+        let mut macros = default_macros();
+        for (i, m) in macros.iter_mut().enumerate() {
+            m.cc = macro_ccs[i];
+            m.value = macro_vals[i];
+        }
+        let setup = MultiSetup {
+            name,
+            bpm,
+            channels: entries,
+            bus_config: bus_config.clone(),
+            macros,
+        };
+        let json = serde_json::to_string_pretty(&setup)
+            .map_err(|e| format!("Failed to serialize Multi-Setup: {}", e))?;
+        fs::write(path, json).map_err(|e| format!("Failed to write Multi-Setup: {}", e))?;
+        Ok(path.to_string_lossy().to_string())
+    }
+
+    pub fn load_multi_setup(&self, path: &Path) -> Result<MultiSetup, String> {
+        let text = fs::read_to_string(path)
+            .map_err(|e| format!("Failed to read Multi-Setup '{}': {}", path.display(), e))?;
+        let mut setup: MultiSetup = serde_json::from_str(&text)
+            .map_err(|e| format!("Invalid Multi-Setup JSON: {}", e))?;
+        let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+        for entry in &mut setup.channels {
+            rehydrate_program_samples(&mut entry.program, base_dir);
+        }
+        Ok(setup)
+    }
+}
+
+fn load_channel_preset_from_path(path: &Path) -> Result<ChannelProgram, String> {
+    let text = fs::read_to_string(path)
+        .map_err(|e| format!("Failed to read preset '{}': {}", path.display(), e))?;
+    let mut prog: ChannelProgram =
+        serde_json::from_str(&text).map_err(|e| format!("Invalid preset JSON: {}", e))?;
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    rehydrate_program_samples(&mut prog, base_dir);
+    Ok(prog)
+}
+
+fn rehydrate_program_samples(prog: &mut ChannelProgram, base_dir: &Path) {
+    for z in &mut prog.zones {
+        if z.sample.is_some() || z.sample_path.is_empty() || z.sample_path.contains("#S") {
+            continue;
+        }
+        let p = Path::new(&z.sample_path);
+        let resolved = if p.is_absolute() && p.exists() {
+            p.to_path_buf()
+        } else {
+            base_dir.join(&z.sample_path)
+        };
+        if let Ok(buf) = load_wav_file(&resolved) {
+            z.sample_frames = buf.len();
+            z.sample_rate = buf.sample_rate as u32;
+            z.preview_peaks = buf.preview_peaks.clone();
+            z.sample = Some(buf);
+        }
+    }
+}
+
+fn collect_zone_samples(prog: &mut ChannelProgram, target_json: &Path) -> Result<(), String> {
+    if prog.zones.is_empty() {
+        return Ok(());
+    }
+    let parent = target_json.parent().unwrap_or_else(|| Path::new("."));
+    let stem = target_json
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("samples");
+    let samples_dir = parent.join(format!("{}_samples", stem));
+    fs::create_dir_all(&samples_dir)
+        .map_err(|e| format!("Failed to create sample collection folder: {}", e))?;
+
+    for (idx, z) in prog.zones.iter_mut().enumerate() {
+        let src = Path::new(&z.sample_path);
+        if src.exists() && src.is_file() {
+            let fname = src
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("sample.wav");
+            let dest = samples_dir.join(fname);
+            let _ = fs::copy(src, &dest);
+            z.sample_path = format!("{}_samples/{}", stem, fname);
+        } else if let Some(ref buf) = z.sample {
+            // Also export in-memory E4B extracted samples as clean 16-bit WAV when Collect Samples is enabled!
+            let fname = format!("{:02}_{}.wav", idx + 1, sanitize_filename(&buf.name));
+            let dest = samples_dir.join(&fname);
+            let channels = if buf.right.is_empty() { 1 } else { 2 };
+            let spec = hound::WavSpec {
+                channels,
+                sample_rate: (buf.sample_rate as u32).max(8000),
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            };
+            if let Ok(mut w) = hound::WavWriter::create(&dest, spec) {
+                for i in 0..buf.left.len() {
+                    let _ = w.write_sample((buf.left[i].clamp(-1.0, 1.0) * 32767.0) as i16);
+                    if channels == 2 {
+                        let _ = w.write_sample((buf.right[i].clamp(-1.0, 1.0) * 32767.0) as i16);
+                    }
+                }
+                let _ = w.finalize();
+                z.sample_path = format!("{}_samples/{}", stem, fname);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn sanitize_filename(name: &str) -> String {
+    let s: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if s.is_empty() {
+        "Preset".to_string()
+    } else {
+        s
+    }
+}
+
+// ==================== 4 FACTORY E-MU Z-PLANE SYNTH PRESETS ====================
+
+pub fn build_factory_presets() -> Vec<ChannelProgram> {
+    // 1. Z-Plane Acid Lead
+    let mut acid_slots = [ModMatrixSlot::default(); MOD_SLOTS];
+    acid_slots[0] = ModMatrixSlot {
+        source: ModSource::Env2,
+        amount: 0.68,
+        dest: ModDest::FilterCutoff,
+    };
+    acid_slots[1] = ModMatrixSlot {
+        source: ModSource::Velocity,
+        amount: 0.42,
+        dest: ModDest::FilterCutoff,
+    };
+    acid_slots[2] = ModMatrixSlot {
+        source: ModSource::Lfo1,
+        amount: 0.35,
+        dest: ModDest::FilterMorph,
+    };
+    acid_slots[3] = ModMatrixSlot {
+        source: ModSource::ModWheel,
+        amount: 0.25,
+        dest: ModDest::Pitch,
+    };
+    acid_slots[4] = ModMatrixSlot {
+        source: ModSource::MidiA,
+        amount: 0.85,
+        dest: ModDest::FilterMorph,
+    };
+    acid_slots[5] = ModMatrixSlot {
+        source: ModSource::MidiB,
+        amount: 0.70,
+        dest: ModDest::FilterCutoff,
+    };
+
+    let acid_lead = ChannelProgram {
+        name: "Z-Plane Acid Lead".to_string(),
+        category: "Lead".to_string(),
+        synth: SynthConfig {
+            use_samples: false,
+            waveform: SynthWaveform::Saw,
+            sub_level: 0.32,
+            noise_level: 0.04,
+            detune_cents: 14.0,
+            fm_amount: 0.0,
+            fm_ratio: 2.0,
+        },
+        filter: ZPlaneParams {
+            enabled: true,
+            frame_a: FilterModel::Lp24Resonant,
+            frame_b: FilterModel::PhaserNotch,
+            morph: -0.55,
+            cutoff_hz: 920.0,
+            resonance: 0.62,
+            drive: 0.48,
+            poles: 12,
+        },
+        env1: EnvParams {
+            delay_ms: 0.0,
+            attack_ms: 2.0,
+            hold_ms: 0.0,
+            decay_ms: 280.0,
+            sustain: 0.78,
+            release_ms: 190.0,
+        },
+        env2: EnvParams {
+            delay_ms: 0.0,
+            attack_ms: 3.0,
+            hold_ms: 12.0,
+            decay_ms: 340.0,
+            sustain: 0.18,
+            release_ms: 220.0,
+        },
+        env3: EnvParams::default_aux(),
+        lfo1: LfoParams {
+            wave: LfoWave::Sine,
+            rate_hz: 1.8,
+            sync_to_clock: true,
+            sync_div: LfoSyncDiv::Div1_2,
+            delay_ms: 0.0,
+            key_sync: false,
+        },
+        lfo2: LfoParams {
+            wave: LfoWave::Triangle,
+            rate_hz: 5.5,
+            sync_to_clock: false,
+            sync_div: LfoSyncDiv::Div1_8,
+            delay_ms: 180.0,
+            key_sync: true,
+        },
+        mod_matrix: acid_slots,
+        zones: Vec::new(),
+    };
+
+    // 2. Formant Choir Pad
+    let mut choir_slots = [ModMatrixSlot::default(); MOD_SLOTS];
+    choir_slots[0] = ModMatrixSlot {
+        source: ModSource::Lfo1,
+        amount: 0.78,
+        dest: ModDest::FilterMorph,
+    };
+    choir_slots[1] = ModMatrixSlot {
+        source: ModSource::Lfo2,
+        amount: 0.45,
+        dest: ModDest::Pan,
+    };
+    choir_slots[2] = ModMatrixSlot {
+        source: ModSource::Env2,
+        amount: 0.35,
+        dest: ModDest::FilterCutoff,
+    };
+    choir_slots[3] = ModMatrixSlot {
+        source: ModSource::Aftertouch,
+        amount: 0.55,
+        dest: ModDest::FilterMorph,
+    };
+    choir_slots[4] = ModMatrixSlot {
+        source: ModSource::MidiA,
+        amount: 0.90,
+        dest: ModDest::FilterMorph,
+    };
+
+    let choir_pad = ChannelProgram {
+        name: "Formant Choir Pad".to_string(),
+        category: "Pad".to_string(),
+        synth: SynthConfig {
+            use_samples: false,
+            waveform: SynthWaveform::Saw,
+            sub_level: 0.18,
+            noise_level: 0.09,
+            detune_cents: 22.0,
+            fm_amount: 0.0,
+            fm_ratio: 2.0,
+        },
+        filter: ZPlaneParams {
+            enabled: true,
+            frame_a: FilterModel::FormantAh,
+            frame_b: FilterModel::FormantEe,
+            morph: 0.0,
+            cutoff_hz: 1650.0,
+            resonance: 0.48,
+            drive: 0.18,
+            poles: 12,
+        },
+        env1: EnvParams {
+            delay_ms: 0.0,
+            attack_ms: 480.0,
+            hold_ms: 60.0,
+            decay_ms: 1200.0,
+            sustain: 0.88,
+            release_ms: 1450.0,
+        },
+        env2: EnvParams {
+            delay_ms: 120.0,
+            attack_ms: 700.0,
+            hold_ms: 150.0,
+            decay_ms: 1800.0,
+            sustain: 0.55,
+            release_ms: 1200.0,
+        },
+        env3: EnvParams::default_aux(),
+        lfo1: LfoParams {
+            wave: LfoWave::Sine,
+            rate_hz: 0.24,
+            sync_to_clock: false,
+            sync_div: LfoSyncDiv::Div2_1,
+            delay_ms: 0.0,
+            key_sync: false,
+        },
+        lfo2: LfoParams {
+            wave: LfoWave::Triangle,
+            rate_hz: 0.16,
+            sync_to_clock: false,
+            sync_div: LfoSyncDiv::Div4_1,
+            delay_ms: 0.0,
+            key_sync: false,
+        },
+        mod_matrix: choir_slots,
+        zones: Vec::new(),
+    };
+
+    // 3. Analog Sub Bass
+    let mut bass_slots = [ModMatrixSlot::default(); MOD_SLOTS];
+    bass_slots[0] = ModMatrixSlot {
+        source: ModSource::Env2,
+        amount: 0.58,
+        dest: ModDest::FilterCutoff,
+    };
+    bass_slots[1] = ModMatrixSlot {
+        source: ModSource::Velocity,
+        amount: 0.35,
+        dest: ModDest::FilterDrive,
+    };
+    bass_slots[2] = ModMatrixSlot {
+        source: ModSource::KeyTrack,
+        amount: 0.28,
+        dest: ModDest::FilterCutoff,
+    };
+    bass_slots[3] = ModMatrixSlot {
+        source: ModSource::MidiC,
+        amount: 0.80,
+        dest: ModDest::FilterDrive,
+    };
+
+    let sub_bass = ChannelProgram {
+        name: "Analog Sub Bass".to_string(),
+        category: "Bass".to_string(),
+        synth: SynthConfig {
+            use_samples: false,
+            waveform: SynthWaveform::Sub,
+            sub_level: 0.72,
+            noise_level: 0.0,
+            detune_cents: 6.0,
+            fm_amount: 0.0,
+            fm_ratio: 1.0,
+        },
+        filter: ZPlaneParams {
+            enabled: true,
+            frame_a: FilterModel::Lp24Resonant,
+            frame_b: FilterModel::PeakTilt,
+            morph: -0.82,
+            cutoff_hz: 380.0,
+            resonance: 0.34,
+            drive: 0.55,
+            poles: 12,
+        },
+        env1: EnvParams {
+            delay_ms: 0.0,
+            attack_ms: 1.5,
+            hold_ms: 8.0,
+            decay_ms: 260.0,
+            sustain: 0.85,
+            release_ms: 140.0,
+        },
+        env2: EnvParams {
+            delay_ms: 0.0,
+            attack_ms: 1.5,
+            hold_ms: 6.0,
+            decay_ms: 210.0,
+            sustain: 0.14,
+            release_ms: 120.0,
+        },
+        env3: EnvParams::default_aux(),
+        lfo1: LfoParams {
+            wave: LfoWave::Sine,
+            rate_hz: 1.2,
+            sync_to_clock: true,
+            sync_div: LfoSyncDiv::Div1_4,
+            delay_ms: 0.0,
+            key_sync: true,
+        },
+        lfo2: LfoParams::default(),
+        mod_matrix: bass_slots,
+        zones: Vec::new(),
+    };
+
+    // 4. Metallic FM Keys
+    let mut fm_slots = [ModMatrixSlot::default(); MOD_SLOTS];
+    fm_slots[0] = ModMatrixSlot {
+        source: ModSource::Env2,
+        amount: 0.62,
+        dest: ModDest::FilterMorph,
+    };
+    fm_slots[1] = ModMatrixSlot {
+        source: ModSource::Velocity,
+        amount: 0.52,
+        dest: ModDest::FilterCutoff,
+    };
+    fm_slots[2] = ModMatrixSlot {
+        source: ModSource::KeyTrack,
+        amount: 0.40,
+        dest: ModDest::FilterCutoff,
+    };
+    fm_slots[3] = ModMatrixSlot {
+        source: ModSource::Lfo1,
+        amount: 0.22,
+        dest: ModDest::Pan,
+    };
+    fm_slots[4] = ModMatrixSlot {
+        source: ModSource::MidiD,
+        amount: 0.75,
+        dest: ModDest::FilterResonance,
+    };
+
+    let fm_keys = ChannelProgram {
+        name: "Metallic FM Keys".to_string(),
+        category: "Keys".to_string(),
+        synth: SynthConfig {
+            use_samples: false,
+            waveform: SynthWaveform::FmBell,
+            sub_level: 0.10,
+            noise_level: 0.02,
+            detune_cents: 8.0,
+            fm_amount: 0.58,
+            fm_ratio: 3.5,
+        },
+        filter: ZPlaneParams {
+            enabled: true,
+            frame_a: FilterModel::CombMetallic,
+            frame_b: FilterModel::Lp12Classic,
+            morph: -0.35,
+            cutoff_hz: 2800.0,
+            resonance: 0.42,
+            drive: 0.22,
+            poles: 12,
+        },
+        env1: EnvParams {
+            delay_ms: 0.0,
+            attack_ms: 2.0,
+            hold_ms: 0.0,
+            decay_ms: 1150.0,
+            sustain: 0.28,
+            release_ms: 680.0,
+        },
+        env2: EnvParams {
+            delay_ms: 0.0,
+            attack_ms: 1.5,
+            hold_ms: 0.0,
+            decay_ms: 640.0,
+            sustain: 0.12,
+            release_ms: 420.0,
+        },
+        env3: EnvParams::default_aux(),
+        lfo1: LfoParams {
+            wave: LfoWave::Sine,
+            rate_hz: 3.6,
+            sync_to_clock: false,
+            sync_div: LfoSyncDiv::Div1_8,
+            delay_ms: 120.0,
+            key_sync: false,
+        },
+        lfo2: LfoParams::default(),
+        mod_matrix: fm_slots,
+        zones: Vec::new(),
+    };
+
+    vec![acid_lead, choir_pad, sub_bass, fm_keys]
+}

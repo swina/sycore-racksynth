@@ -1,0 +1,560 @@
+use serde::{Deserialize, Serialize};
+use std::f32::consts::TAU;
+
+pub const MOD_SLOTS: usize = 16;
+pub const NUM_MACROS: usize = 16; // MIDI A .. MIDI P
+
+// ==================== 5-STAGE DADSR ENVELOPE ====================
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct EnvParams {
+    pub delay_ms: f32,
+    pub attack_ms: f32,
+    pub hold_ms: f32,
+    pub decay_ms: f32,
+    pub sustain: f32,
+    pub release_ms: f32,
+}
+
+impl EnvParams {
+    pub fn default_amp() -> Self {
+        Self {
+            delay_ms: 0.0,
+            attack_ms: 4.0,
+            hold_ms: 0.0,
+            decay_ms: 320.0,
+            sustain: 0.82,
+            release_ms: 240.0,
+        }
+    }
+
+    pub fn default_filter() -> Self {
+        Self {
+            delay_ms: 0.0,
+            attack_ms: 8.0,
+            hold_ms: 15.0,
+            decay_ms: 480.0,
+            sustain: 0.35,
+            release_ms: 300.0,
+        }
+    }
+
+    pub fn default_aux() -> Self {
+        Self {
+            delay_ms: 0.0,
+            attack_ms: 40.0,
+            hold_ms: 0.0,
+            decay_ms: 600.0,
+            sustain: 0.0,
+            release_ms: 350.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EnvStage {
+    Idle,
+    Delay,
+    Attack,
+    Hold,
+    Decay,
+    Sustain,
+    Release,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct DadsrEnvelope {
+    stage: EnvStage,
+    value: f32,
+    stage_time: f32,
+    release_start: f32,
+}
+
+impl Default for DadsrEnvelope {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl DadsrEnvelope {
+    pub fn new() -> Self {
+        Self {
+            stage: EnvStage::Idle,
+            value: 0.0,
+            stage_time: 0.0,
+            release_start: 0.0,
+        }
+    }
+
+    pub fn trigger(&mut self, params: &EnvParams) {
+        self.stage_time = 0.0;
+        if params.delay_ms > 0.5 {
+            self.stage = EnvStage::Delay;
+            self.value = 0.0;
+        } else if params.attack_ms > 0.5 {
+            self.stage = EnvStage::Attack;
+            self.value = 0.0;
+        } else {
+            self.value = 1.0;
+            self.stage = if params.hold_ms > 0.5 {
+                EnvStage::Hold
+            } else {
+                EnvStage::Decay
+            };
+        }
+    }
+
+    pub fn release(&mut self) {
+        if self.stage != EnvStage::Idle && self.stage != EnvStage::Release {
+            self.release_start = self.value;
+            self.stage_time = 0.0;
+            self.stage = EnvStage::Release;
+        }
+    }
+
+    pub fn quick_steal_release(&mut self) {
+        self.release_start = self.value;
+        self.stage_time = 0.0;
+        self.stage = EnvStage::Release;
+    }
+
+    #[inline]
+    pub fn is_idle(&self) -> bool {
+        self.stage == EnvStage::Idle
+    }
+
+    #[inline]
+    pub fn current(&self) -> f32 {
+        self.value
+    }
+
+    /// Advances envelope by `dt_sec` seconds and returns normalized value in `0.0..=1.0`.
+    #[inline]
+    pub fn advance(&mut self, params: &EnvParams, dt_sec: f32) -> f32 {
+        match self.stage {
+            EnvStage::Idle => {
+                self.value = 0.0;
+            }
+            EnvStage::Delay => {
+                self.stage_time += dt_sec;
+                let dur = (params.delay_ms * 0.001).max(0.0001);
+                if self.stage_time >= dur {
+                    self.stage_time = 0.0;
+                    self.stage = EnvStage::Attack;
+                }
+                self.value = 0.0;
+            }
+            EnvStage::Attack => {
+                self.stage_time += dt_sec;
+                let dur = (params.attack_ms * 0.001).max(0.0005);
+                let p = (self.stage_time / dur).min(1.0);
+                // Mild concave attack curve for punchy transients
+                self.value = p * (2.0 - p);
+                if p >= 1.0 {
+                    self.value = 1.0;
+                    self.stage_time = 0.0;
+                    self.stage = if params.hold_ms > 0.5 {
+                        EnvStage::Hold
+                    } else {
+                        EnvStage::Decay
+                    };
+                }
+            }
+            EnvStage::Hold => {
+                self.stage_time += dt_sec;
+                self.value = 1.0;
+                let dur = (params.hold_ms * 0.001).max(0.0001);
+                if self.stage_time >= dur {
+                    self.stage_time = 0.0;
+                    self.stage = EnvStage::Decay;
+                }
+            }
+            EnvStage::Decay => {
+                self.stage_time += dt_sec;
+                let dur = (params.decay_ms * 0.001).max(0.001);
+                let sus = params.sustain.clamp(0.0, 1.0);
+                let p = (self.stage_time / dur).min(1.0);
+                // Exponential-feel decay
+                let curve = (1.0 - p) * (1.0 - p);
+                self.value = sus + (1.0 - sus) * curve;
+                if p >= 1.0 {
+                    self.value = sus;
+                    self.stage = EnvStage::Sustain;
+                }
+            }
+            EnvStage::Sustain => {
+                self.value = params.sustain.clamp(0.0, 1.0);
+            }
+            EnvStage::Release => {
+                self.stage_time += dt_sec;
+                let dur = (params.release_ms * 0.001).max(0.002);
+                let p = (self.stage_time / dur).min(1.0);
+                let curve = (1.0 - p) * (1.0 - p);
+                self.value = self.release_start * curve;
+                if p >= 1.0 || self.value < 0.0003 {
+                    self.value = 0.0;
+                    self.stage = EnvStage::Idle;
+                }
+            }
+        }
+        self.value
+    }
+}
+
+// ==================== MULTI-WAVEFORM LFO ====================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LfoWave {
+    Sine,
+    Triangle,
+    Saw,
+    Square,
+    SampleHold,
+}
+
+impl Default for LfoWave {
+    fn default() -> Self {
+        Self::Sine
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LfoSyncDiv {
+    Div4_1,
+    Div2_1,
+    Div1_1,
+    Div1_2,
+    Div1_4,
+    Div1_8,
+    Div1_8T,
+    Div1_16,
+    Div1_16T,
+}
+
+impl Default for LfoSyncDiv {
+    fn default() -> Self {
+        Self::Div1_4
+    }
+}
+
+impl LfoSyncDiv {
+    pub fn beats_per_cycle(self) -> f32 {
+        match self {
+            Self::Div4_1 => 16.0,
+            Self::Div2_1 => 8.0,
+            Self::Div1_1 => 4.0,
+            Self::Div1_2 => 2.0,
+            Self::Div1_4 => 1.0,
+            Self::Div1_8 => 0.5,
+            Self::Div1_8T => 1.0 / 3.0,
+            Self::Div1_16 => 0.25,
+            Self::Div1_16T => 1.0 / 6.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct LfoParams {
+    pub wave: LfoWave,
+    pub rate_hz: f32,
+    pub sync_to_clock: bool,
+    pub sync_div: LfoSyncDiv,
+    pub delay_ms: f32,
+    pub key_sync: bool,
+}
+
+impl Default for LfoParams {
+    fn default() -> Self {
+        Self {
+            wave: LfoWave::Sine,
+            rate_hz: 2.4,
+            sync_to_clock: false,
+            sync_div: LfoSyncDiv::Div1_4,
+            delay_ms: 0.0,
+            key_sync: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct LfoState {
+    phase: f32,
+    elapsed: f32,
+    sh_value: f32,
+    rng: u32,
+    last_out: f32,
+}
+
+impl Default for LfoState {
+    fn default() -> Self {
+        Self::new(0x1337_cafe)
+    }
+}
+
+impl LfoState {
+    pub fn new(seed: u32) -> Self {
+        Self {
+            phase: 0.0,
+            elapsed: 0.0,
+            sh_value: 0.0,
+            rng: seed.max(1),
+            last_out: 0.0,
+        }
+    }
+
+    pub fn on_note_on(&mut self, params: &LfoParams) {
+        self.elapsed = 0.0;
+        if params.key_sync {
+            self.phase = 0.0;
+        }
+    }
+
+    #[inline]
+    fn next_rand_bipolar(&mut self) -> f32 {
+        let mut x = self.rng;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.rng = x;
+        ((x as f32) / (u32::MAX as f32)) * 2.0 - 1.0
+    }
+
+    /// Advances the LFO by `dt_sec` and returns a bipolar value in `-1.0..=1.0`.
+    #[inline]
+    pub fn advance(&mut self, params: &LfoParams, rate_mod: f32, bpm: f32, dt_sec: f32) -> f32 {
+        let base_hz = if params.sync_to_clock {
+            let beats_per_sec = (bpm.clamp(30.0, 300.0)) / 60.0;
+            beats_per_sec / params.sync_div.beats_per_cycle()
+        } else {
+            params.rate_hz.clamp(0.04, 40.0)
+        };
+        let hz = (base_hz * 2.0f32.powf(rate_mod.clamp(-2.0, 2.0))).clamp(0.03, 50.0);
+
+        self.elapsed += dt_sec;
+        let prev_phase = self.phase;
+        self.phase += hz * dt_sec;
+        if self.phase >= 1.0 {
+            self.phase -= self.phase.floor();
+            if params.wave == LfoWave::SampleHold {
+                self.sh_value = self.next_rand_bipolar();
+            }
+        } else if prev_phase == 0.0 && params.wave == LfoWave::SampleHold && self.sh_value == 0.0 {
+            self.sh_value = self.next_rand_bipolar();
+        }
+
+        let raw = match params.wave {
+            LfoWave::Sine => (self.phase * TAU).sin(),
+            LfoWave::Triangle => {
+                if self.phase < 0.25 {
+                    self.phase * 4.0
+                } else if self.phase < 0.75 {
+                    2.0 - self.phase * 4.0
+                } else {
+                    self.phase * 4.0 - 4.0
+                }
+            }
+            LfoWave::Saw => 1.0 - 2.0 * self.phase,
+            LfoWave::Square => {
+                if self.phase < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+            LfoWave::SampleHold => self.sh_value,
+        };
+
+        let fade = if params.delay_ms > 1.0 {
+            (self.elapsed / (params.delay_ms * 0.001)).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        self.last_out = raw * fade;
+        self.last_out
+    }
+
+    #[inline]
+    pub fn current(&self) -> f32 {
+        self.last_out
+    }
+}
+
+// ==================== 16-SLOT MODULATION MATRIX & MIDI A-P ====================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ModSource {
+    Off,
+    Velocity,
+    KeyTrack,
+    ModWheel,
+    Aftertouch,
+    Env1,
+    Env2,
+    Env3,
+    Lfo1,
+    Lfo2,
+    MidiA,
+    MidiB,
+    MidiC,
+    MidiD,
+    MidiE,
+    MidiF,
+    MidiG,
+    MidiH,
+    MidiI,
+    MidiJ,
+    MidiK,
+    MidiL,
+    MidiM,
+    MidiN,
+    MidiO,
+    MidiP,
+}
+
+impl Default for ModSource {
+    fn default() -> Self {
+        Self::Off
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ModDest {
+    Off,
+    Pitch,
+    FilterCutoff,
+    FilterResonance,
+    FilterMorph,
+    FilterDrive,
+    AmpLevel,
+    Pan,
+    SampleStart,
+    Lfo1Rate,
+    Lfo2Rate,
+}
+
+impl Default for ModDest {
+    fn default() -> Self {
+        Self::Off
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct ModMatrixSlot {
+    pub source: ModSource,
+    /// Modulation depth in `-1.0..=1.0` (-100% .. +100%)
+    pub amount: f32,
+    pub dest: ModDest,
+}
+
+impl Default for ModMatrixSlot {
+    fn default() -> Self {
+        Self {
+            source: ModSource::Off,
+            amount: 0.0,
+            dest: ModDest::Off,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MacroControl {
+    pub id: u8,
+    pub label: String,
+    pub cc: u8,
+    pub value: f32,
+}
+
+pub fn default_macros() -> Vec<MacroControl> {
+    (0..NUM_MACROS)
+        .map(|i| {
+            let letter = (b'A' + (i as u8)) as char;
+            MacroControl {
+                id: i as u8,
+                label: format!("MIDI {}", letter),
+                cc: 20 + (i as u8),
+                value: 0.0,
+            }
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ModInputs<'a> {
+    pub velocity: f32,
+    pub key_track: f32,
+    pub mod_wheel: f32,
+    pub aftertouch: f32,
+    pub env1: f32,
+    pub env2: f32,
+    pub env3: f32,
+    pub lfo1: f32,
+    pub lfo2: f32,
+    pub macros: &'a [f32; NUM_MACROS],
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ModTotals {
+    pub pitch_semitones: f32,
+    pub filter_cutoff_oct: f32,
+    pub filter_res: f32,
+    pub filter_morph: f32,
+    pub filter_drive: f32,
+    pub amp_level: f32,
+    pub pan: f32,
+    pub sample_start: f32,
+    pub lfo1_rate: f32,
+    pub lfo2_rate: f32,
+}
+
+#[inline]
+pub fn evaluate_mod_matrix(slots: &[ModMatrixSlot; MOD_SLOTS], inp: &ModInputs<'_>) -> ModTotals {
+    let mut out = ModTotals::default();
+    for slot in slots.iter() {
+        if slot.source == ModSource::Off || slot.dest == ModDest::Off || slot.amount.abs() < 1e-4 {
+            continue;
+        }
+        let src_val = match slot.source {
+            ModSource::Off => 0.0,
+            ModSource::Velocity => inp.velocity,
+            ModSource::KeyTrack => inp.key_track,
+            ModSource::ModWheel => inp.mod_wheel,
+            ModSource::Aftertouch => inp.aftertouch,
+            ModSource::Env1 => inp.env1,
+            ModSource::Env2 => inp.env2,
+            ModSource::Env3 => inp.env3,
+            ModSource::Lfo1 => inp.lfo1,
+            ModSource::Lfo2 => inp.lfo2,
+            ModSource::MidiA => inp.macros[0],
+            ModSource::MidiB => inp.macros[1],
+            ModSource::MidiC => inp.macros[2],
+            ModSource::MidiD => inp.macros[3],
+            ModSource::MidiE => inp.macros[4],
+            ModSource::MidiF => inp.macros[5],
+            ModSource::MidiG => inp.macros[6],
+            ModSource::MidiH => inp.macros[7],
+            ModSource::MidiI => inp.macros[8],
+            ModSource::MidiJ => inp.macros[9],
+            ModSource::MidiK => inp.macros[10],
+            ModSource::MidiL => inp.macros[11],
+            ModSource::MidiM => inp.macros[12],
+            ModSource::MidiN => inp.macros[13],
+            ModSource::MidiO => inp.macros[14],
+            ModSource::MidiP => inp.macros[15],
+        };
+        let v = src_val * slot.amount;
+        match slot.dest {
+            ModDest::Off => {}
+            ModDest::Pitch => out.pitch_semitones += v * 12.0,
+            ModDest::FilterCutoff => out.filter_cutoff_oct += v * 5.0,
+            ModDest::FilterResonance => out.filter_res += v * 0.85,
+            ModDest::FilterMorph => out.filter_morph += v * 2.0,
+            ModDest::FilterDrive => out.filter_drive += v * 0.9,
+            ModDest::AmpLevel => out.amp_level += v,
+            ModDest::Pan => out.pan += v,
+            ModDest::SampleStart => out.sample_start += v,
+            ModDest::Lfo1Rate => out.lfo1_rate += v * 2.0,
+            ModDest::Lfo2Rate => out.lfo2_rate += v * 2.0,
+        }
+    }
+    out
+}
