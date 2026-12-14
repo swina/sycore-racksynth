@@ -2,7 +2,7 @@ use crate::voice_engine::{
     build_auto_keyzones, parse_note_from_filename, ChannelProgram, KeyZone, SampleBuffer,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -20,6 +20,7 @@ pub struct E4bBankSummary {
     pub bank_name: String,
     pub file_path: String,
     pub sample_count: usize,
+    pub detected_chunks: String,
     pub presets: Vec<E4bPresetInfo>,
 }
 
@@ -27,6 +28,8 @@ pub struct E4bBankSummary {
 pub struct ParsedE4bBank {
     pub summary: E4bBankSummary,
     pub programs: Vec<ChannelProgram>,
+    /// Extracted PCM sample buffers keyed by E-MU sample ID (used for direct rehydration).
+    pub samples_by_id: HashMap<u16, Arc<SampleBuffer>>,
 }
 
 #[derive(Debug, Clone)]
@@ -60,9 +63,63 @@ struct ExtractedE4Preset {
     zones: Vec<ExtractedE4ZoneRef>,
 }
 
-/// Parses an E-MU E4 / EOS `.e4b` bank file (`FORM` / `RIFF` + `E4B0` IFF chunk hierarchy).
-/// Supports `TOC1`, `E4Ma`, `E4P1`/`E4P2` presets, `E4S1`/`E4S2` 16-bit PCM sample chunks
-/// (both big-endian hardware EOS banks and little-endian Emulator X exports).
+struct ParseCtx<'a> {
+    path: &'a Path,
+    chunk_be: bool,
+    bank_name: String,
+    toc_names: HashMap<(String, u16), String>,
+    samples: HashMap<u16, ExtractedE4Sample>,
+    sample_order: Vec<u16>,
+    presets: Vec<ExtractedE4Preset>,
+    fallback_sample_id: u16,
+    fallback_preset_id: u16,
+    chunk_counts: BTreeMap<String, usize>,
+}
+
+impl<'a> ParseCtx<'a> {
+    fn record_chunk(&mut self, tag: &[u8]) {
+        let label: String = tag
+            .iter()
+            .map(|&b| if (0x20..=0x7E).contains(&b) { b as char } else { '.' })
+            .collect();
+        *self.chunk_counts.entry(label).or_insert(0) += 1;
+    }
+
+    fn insert_sample(&mut self, mut s: ExtractedE4Sample) {
+        for tag in ["E3S1", "E4S1", "E3S2", "E4S2", "SMPL"] {
+            if let Some(toc_n) = self.toc_names.get(&(tag.to_string(), s.id)) {
+                if s.buffer.name.starts_with("Sample_") {
+                    if let Some(buf) = Arc::get_mut(&mut s.buffer) {
+                        buf.name = toc_n.clone();
+                    }
+                }
+                break;
+            }
+        }
+        self.fallback_sample_id = s.id.saturating_add(1).max(self.fallback_sample_id + 1);
+        if !self.samples.contains_key(&s.id) {
+            self.sample_order.push(s.id);
+        }
+        self.samples.insert(s.id, s);
+    }
+
+    fn insert_preset(&mut self, mut preset: ExtractedE4Preset) {
+        for tag in ["E4P1", "E4P2", "E4P0"] {
+            if let Some(toc_n) = self.toc_names.get(&(tag.to_string(), preset.id)) {
+                if preset.name.starts_with("Preset ") {
+                    preset.name = toc_n.clone();
+                }
+                break;
+            }
+        }
+        self.fallback_preset_id = preset.id.saturating_add(1).max(self.fallback_preset_id + 1);
+        self.presets.push(preset);
+    }
+}
+
+/// Parses an E-MU E4 / EOS `.e4b` bank file (`FORM`/`RIFF` + `E4B0`/`E4B1`/`E4B2` IFF hierarchy).
+/// Handles both big-endian hardware EOS banks and little-endian EOS/Ultra/Emulator X banks,
+/// direct chunks (`E3S1`, `E4S1`, `E4P1`, `TOC1`, `E4Ma`, `SMPL`, `SAMP`) AND nested `FORM <len> E3S1` / `FORM <len> E4P1` objects.
 pub fn parse_e4b_bank(path: &Path) -> Result<ParsedE4bBank, String> {
     let bytes =
         fs::read(path).map_err(|e| format!("Failed to read E4B file '{}': {}", path.display(), e))?;
@@ -70,157 +127,138 @@ pub fn parse_e4b_bank(path: &Path) -> Result<ParsedE4bBank, String> {
         return Err("File is too small to be a valid E-MU .e4b bank".to_string());
     }
 
-    let magic = &bytes[0..4];
-    let big_endian = match magic {
-        b"FORM" => true,
-        b"RIFF" => false,
-        _ => {
-            // Check if `FORM` / `E4B0` appears after a small sector header (some SCSI dumps)
-            if let Some(off) = find_subslice(&bytes[..bytes.len().min(512)], b"FORM") {
-                return parse_e4b_container(&bytes[off..], true, path);
-            }
-            return Err(format!(
-                "Invalid E4B header (expected 'FORM' or 'RIFF', found '{}')",
-                String::from_utf8_lossy(magic)
-            ));
-        }
+    // Locate FORM or RIFF container (allowing small leading SCSI/disk headers up to 4096 bytes)
+    let (container, magic) = if &bytes[0..4] == b"FORM" || &bytes[0..4] == b"RIFF" {
+        (&bytes[..], &bytes[0..4])
+    } else if let Some(off) = find_subslice(&bytes[..bytes.len().min(4096)], b"FORM") {
+        (&bytes[off..], b"FORM".as_slice())
+    } else if let Some(off) = find_subslice(&bytes[..bytes.len().min(4096)], b"RIFF") {
+        (&bytes[off..], b"RIFF".as_slice())
+    } else {
+        return Err(format!(
+            "Invalid E4B header (expected 'FORM' or 'RIFF', found '{}')",
+            String::from_utf8_lossy(&bytes[0..4])
+        ));
     };
 
-    parse_e4b_container(&bytes, big_endian, path)
-}
-
-fn parse_e4b_container(
-    bytes: &[u8],
-    big_endian: bool,
-    path: &Path,
-) -> Result<ParsedE4bBank, String> {
-    if bytes.len() < 12 {
+    if container.len() < 12 {
         return Err("Truncated E4B container".to_string());
     }
-    let form_type = &bytes[8..12];
-    let valid_form = matches!(form_type, b"E4B0" | b"E4B " | b"E4BK" | b"E4b0" | b"EMU4");
+
+    // Auto-detect chunk-size endianness (real E-MU .e4b files use `FORM` with either BE or LE 32-bit sizes!)
+    let size_be = u32::from_be_bytes([container[4], container[5], container[6], container[7]]) as usize;
+    let size_le = u32::from_le_bytes([container[4], container[5], container[6], container[7]]) as usize;
+    let expected = container.len().saturating_sub(8);
+    let chunk_be = choose_size_endianness(magic == b"FORM", size_be, size_le, expected, &container[12..]);
+
+    let form_type = &container[8..12];
+    let form_label = String::from_utf8_lossy(form_type).to_string();
+    let valid_form = form_type.starts_with(b"E4B")
+        || form_type.starts_with(b"E4b")
+        || form_type.starts_with(b"EMU")
+        || form_type.starts_with(b"E3B")
+        || form_type == b"EXB ";
     if !valid_form {
         return Err(format!(
-            "Unsupported IFF form type '{}' (expected 'E4B0')",
-            String::from_utf8_lossy(form_type)
+            "Unsupported IFF form type '{}' (expected 'E4B0' / 'E4B*')",
+            form_label
         ));
     }
 
-    let declared_len = read_u32(&bytes[4..8], big_endian) as usize;
-    let container_end = (8usize.saturating_add(declared_len)).min(bytes.len());
+    let declared_len = if chunk_be { size_be } else { size_le };
+    let container_end = if declared_len >= 16 && declared_len <= container.len() {
+        (8usize.saturating_add(declared_len)).min(container.len())
+    } else {
+        container.len()
+    };
 
-    let mut bank_name = path
+    let bank_name = path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("E4B Bank")
         .to_string();
 
-    let mut samples: HashMap<u16, ExtractedE4Sample> = HashMap::new();
-    let mut sample_order: Vec<u16> = Vec::new();
-    let mut presets: Vec<ExtractedE4Preset> = Vec::new();
-    let mut toc_names: HashMap<(String, u16), String> = HashMap::new();
+    let mut ctx = ParseCtx {
+        path,
+        chunk_be,
+        bank_name,
+        toc_names: HashMap::new(),
+        samples: HashMap::new(),
+        sample_order: Vec::new(),
+        presets: Vec::new(),
+        fallback_sample_id: 1,
+        fallback_preset_id: 0,
+        chunk_counts: BTreeMap::new(),
+    };
 
-    // Walk top-level IFF chunks inside FORM..E4B0
-    let mut pos = 12usize;
-    let mut fallback_sample_id = 1u16;
-    let mut fallback_preset_id = 0u16;
+    // Pass 1: Structured IFF tree walk
+    walk_iff_chunks(&container[12..container_end], &mut ctx, 0);
 
-    while pos + 8 <= container_end {
-        let fourcc = &bytes[pos..pos + 4];
-        let chunk_len = read_u32(&bytes[pos + 4..pos + 8], big_endian) as usize;
-        let data_start = pos + 8;
-        let data_end = data_start.saturating_add(chunk_len).min(container_end);
-        let payload = &bytes[data_start..data_end];
-
-        match fourcc {
-            b"TOC1" | b"TOC0" => {
-                parse_toc_chunk(payload, big_endian, &mut toc_names);
-            }
-            b"E4Ma" | b"NAME" => {
-                if let Some(name) = extract_clean_ascii(payload, 0, payload.len().min(32)) {
-                    if name.len() >= 2 {
-                        bank_name = name;
-                    }
-                }
-            }
-            b"E4S1" | b"E4S2" | b"SMPL" => {
-                if let Some(mut s) = parse_e4s1_sample(
-                    payload,
-                    big_endian,
-                    fallback_sample_id,
-                    path,
-                ) {
-                    if let Some(toc_n) = toc_names.get(&("E4S1".to_string(), s.id)) {
-                        if s.buffer.name.starts_with("Sample_") {
-                            if let Some(buf) = Arc::get_mut(&mut s.buffer) {
-                                buf.name = toc_n.clone();
-                            }
-                        }
-                    }
-                    fallback_sample_id = s.id.saturating_add(1).max(fallback_sample_id + 1);
-                    if !samples.contains_key(&s.id) {
-                        sample_order.push(s.id);
-                    }
-                    samples.insert(s.id, s);
-                }
-            }
-            b"E4P1" | b"E4P2" | b"PRES" => {
-                let mut preset = parse_e4p1_preset(payload, big_endian, fallback_preset_id);
-                if let Some(toc_n) = toc_names.get(&("E4P1".to_string(), preset.id)) {
-                    if preset.name.starts_with("Preset ") {
-                        preset.name = toc_n.clone();
-                    }
-                }
-                fallback_preset_id = preset.id.saturating_add(1).max(fallback_preset_id + 1);
-                presets.push(preset);
-            }
-            b"LIST" | b"FORM" => {
-                // Recurse into nested chunk lists if present in Emulator X exports
-                if payload.len() > 4 {
-                    parse_nested_chunks(
-                        &payload[4..],
-                        big_endian,
-                        path,
-                        &mut samples,
-                        &mut sample_order,
-                        &mut presets,
-                        &mut fallback_sample_id,
-                        &mut fallback_preset_id,
-                    );
-                }
-            }
-            _ => {}
+    // Pass 2: If structured walk found 0 samples, retry with opposite chunk endianness
+    if ctx.samples.is_empty() {
+        let mut alt_ctx = ParseCtx {
+            path,
+            chunk_be: !chunk_be,
+            bank_name: ctx.bank_name.clone(),
+            toc_names: HashMap::new(),
+            samples: HashMap::new(),
+            sample_order: Vec::new(),
+            presets: Vec::new(),
+            fallback_sample_id: 1,
+            fallback_preset_id: 0,
+            chunk_counts: BTreeMap::new(),
+        };
+        walk_iff_chunks(&container[12..], &mut alt_ctx, 0);
+        if alt_ctx.samples.len() > ctx.samples.len()
+            || (alt_ctx.samples.len() == ctx.samples.len() && alt_ctx.presets.len() > ctx.presets.len())
+        {
+            ctx = alt_ctx;
         }
-
-        // Advance with IFF even-byte word alignment
-        let padded = chunk_len + (chunk_len & 1);
-        let next_pos = data_start.saturating_add(padded);
-        if next_pos <= pos {
-            break;
-        }
-        pos = next_pos;
     }
 
-    if samples.is_empty() && presets.is_empty() {
+    // Pass 3: Deep signature scanner fallback for non-standard EOS block/sector alignment
+    if ctx.samples.is_empty() {
+        deep_scan_e4b_chunks(container, &mut ctx);
+    }
+
+    if ctx.samples.is_empty() && ctx.presets.is_empty() {
         return Err(format!(
-            "No E4S1 samples or E4P1 presets could be decoded from '{}'",
+            "No E3S1/E4S1 samples or E4P1 presets could be decoded from '{}'",
             path.display()
         ));
     }
+
+    // Build diagnostic chunk string
+    let endian_tag = if ctx.chunk_be { "BE" } else { "LE" };
+    let chunk_parts: Vec<String> = ctx
+        .chunk_counts
+        .iter()
+        .map(|(k, v)| format!("{}:{}", k, v))
+        .collect();
+    let detected_chunks = format!(
+        "{}/{} ({}) | {}",
+        String::from_utf8_lossy(magic),
+        form_label,
+        endian_tag,
+        if chunk_parts.is_empty() {
+            "scanned".to_string()
+        } else {
+            chunk_parts.join(", ")
+        }
+    );
 
     // Build playable ChannelPrograms from extracted presets & samples
     let mut programs: Vec<ChannelProgram> = Vec::new();
     let mut preset_infos: Vec<E4bPresetInfo> = Vec::new();
 
-    // Prepare fallback multisample list sorted by root key
-    let mut all_samples_sorted: Vec<(u8, &ExtractedE4Sample)> = sample_order
+    let mut all_samples_sorted: Vec<(u8, &ExtractedE4Sample)> = ctx
+        .sample_order
         .iter()
-        .filter_map(|id| samples.get(id).map(|s| (s.root_key, s)))
+        .filter_map(|id| ctx.samples.get(id).map(|s| (s.root_key, s)))
         .collect();
     all_samples_sorted.sort_by_key(|(rk, _)| *rk);
 
-    if presets.is_empty() {
-        // Bank contains samples without explicit E4P1 chunks: synthesize a unified bank program
+    if ctx.presets.is_empty() {
         let pairs: Vec<(u8, Arc<SampleBuffer>)> = all_samples_sorted
             .iter()
             .map(|(rk, s)| (*rk, Arc::clone(&s.buffer)))
@@ -231,7 +269,7 @@ fn parse_e4b_container(
             z.loop_start = es.loop_start;
             z.loop_end = es.loop_end;
         }
-        let mut prog = make_e4b_program(&bank_name, zones);
+        let mut prog = make_e4b_program(&ctx.bank_name, zones);
         prog.category = "E4B Bank".to_string();
         preset_infos.push(E4bPresetInfo {
             index: 0,
@@ -241,12 +279,12 @@ fn parse_e4b_container(
         });
         programs.push(prog);
     } else {
-        for (p_idx, preset) in presets.iter().enumerate() {
+        for (p_idx, preset) in ctx.presets.iter().enumerate() {
             let mut zones: Vec<KeyZone> = Vec::new();
             let mut next_zid = 1u32;
 
             for zref in &preset.zones {
-                if let Some(es) = samples.get(&zref.sample_id) {
+                if let Some(es) = ctx.samples.get(&zref.sample_id) {
                     let mut kz = KeyZone::from_sample(
                         next_zid,
                         Arc::clone(&es.buffer),
@@ -272,11 +310,10 @@ fn parse_e4b_container(
                 }
             }
 
-            // If preset referenced EOS revision zones we couldn't map 1:1, gracefully bind bank samples
+            // If preset voices used an EOS layout without explicit 1:1 zone refs, map bank samples cleanly
             if zones.is_empty() && !all_samples_sorted.is_empty() {
-                if all_samples_sorted.len() >= presets.len() && presets.len() > 1 {
-                    // Distribute slice of samples to this preset
-                    let per_p = (all_samples_sorted.len() / presets.len()).max(1);
+                if all_samples_sorted.len() >= ctx.presets.len() && ctx.presets.len() > 1 {
+                    let per_p = (all_samples_sorted.len() / ctx.presets.len()).max(1);
                     let start = (p_idx * per_p).min(all_samples_sorted.len() - 1);
                     let end = (start + per_p).min(all_samples_sorted.len());
                     let slice = &all_samples_sorted[start..end];
@@ -315,59 +352,212 @@ fn parse_e4b_container(
         }
     }
 
+    let samples_by_id: HashMap<u16, Arc<SampleBuffer>> = ctx
+        .samples
+        .iter()
+        .map(|(&id, s)| (id, Arc::clone(&s.buffer)))
+        .collect();
+
     let summary = E4bBankSummary {
-        bank_name,
+        bank_name: ctx.bank_name,
         file_path: path.to_string_lossy().to_string(),
-        sample_count: samples.len(),
+        sample_count: ctx.samples.len(),
+        detected_chunks,
         presets: preset_infos,
     };
 
-    Ok(ParsedE4bBank { summary, programs })
+    Ok(ParsedE4bBank {
+        summary,
+        programs,
+        samples_by_id,
+    })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn parse_nested_chunks(
-    bytes: &[u8],
-    big_endian: bool,
-    path: &Path,
-    samples: &mut HashMap<u16, ExtractedE4Sample>,
-    sample_order: &mut Vec<u16>,
-    presets: &mut Vec<ExtractedE4Preset>,
-    fallback_sample_id: &mut u16,
-    fallback_preset_id: &mut u16,
-) {
+fn choose_size_endianness(
+    is_form: bool,
+    size_be: usize,
+    size_le: usize,
+    expected: usize,
+    first_sub: &[u8],
+) -> bool {
+    let diff_be = size_be.abs_diff(expected);
+    let diff_le = size_le.abs_diff(expected);
+    let be_plausible = size_be >= 16 && size_be <= expected.saturating_add(64);
+    let le_plausible = size_le >= 16 && size_le <= expected.saturating_add(64);
+
+    if be_plausible && !le_plausible {
+        return true;
+    }
+    if le_plausible && !be_plausible {
+        return false;
+    }
+    if be_plausible && le_plausible && diff_be != diff_le {
+        return diff_be < diff_le;
+    }
+    // Check first inner chunk size plausibility if top-level size is ambiguous
+    if first_sub.len() >= 8 {
+        let sub_be = u32::from_be_bytes([first_sub[4], first_sub[5], first_sub[6], first_sub[7]]) as usize;
+        let sub_le = u32::from_le_bytes([first_sub[4], first_sub[5], first_sub[6], first_sub[7]]) as usize;
+        let sub_be_ok = sub_be > 0 && sub_be < first_sub.len();
+        let sub_le_ok = sub_le > 0 && sub_le < first_sub.len();
+        if sub_be_ok && !sub_le_ok {
+            return true;
+        }
+        if sub_le_ok && !sub_be_ok {
+            return false;
+        }
+    }
+    is_form
+}
+
+fn is_sample_tag(tag: &[u8]) -> bool {
+    matches!(
+        tag,
+        b"E3S1" | b"E3S0" | b"E3S2" | b"E4S1" | b"E4S0" | b"E4S2" | b"SMPL" | b"SAMP"
+    )
+}
+
+fn is_preset_tag(tag: &[u8]) -> bool {
+    matches!(tag, b"E4P1" | b"E4P0" | b"E4P2" | b"PRES")
+}
+
+fn is_printable_fourcc(tag: &[u8]) -> bool {
+    tag.len() == 4 && tag.iter().all(|&b| (0x20..=0x7E).contains(&b))
+}
+
+fn walk_iff_chunks(bytes: &[u8], ctx: &mut ParseCtx<'_>, depth: usize) {
+    if depth > 4 {
+        return;
+    }
     let mut pos = 0usize;
     while pos + 8 <= bytes.len() {
+        // Skip occasional 1-2 byte alignment padding between chunks
+        if !is_printable_fourcc(&bytes[pos..pos + 4]) {
+            if pos + 10 <= bytes.len() && is_printable_fourcc(&bytes[pos + 2..pos + 6]) {
+                pos += 2;
+            } else {
+                break;
+            }
+        }
         let fourcc = &bytes[pos..pos + 4];
-        let chunk_len = read_u32(&bytes[pos + 4..pos + 8], big_endian) as usize;
+        let raw_len = read_u32(&bytes[pos + 4..pos + 8], ctx.chunk_be) as usize;
         let data_start = pos + 8;
-        let data_end = data_start.saturating_add(chunk_len).min(bytes.len());
-        let payload = &bytes[data_start..data_end];
 
-        match fourcc {
-            b"E4S1" | b"E4S2" | b"SMPL" => {
-                if let Some(s) = parse_e4s1_sample(payload, big_endian, *fallback_sample_id, path) {
-                    *fallback_sample_id = s.id.saturating_add(1).max(*fallback_sample_id + 1);
-                    if !samples.contains_key(&s.id) {
-                        sample_order.push(s.id);
-                    }
-                    samples.insert(s.id, s);
+        // Guard against corrupt/unaligned length
+        if raw_len > bytes.len().saturating_sub(data_start).saturating_add(4) {
+            break;
+        }
+        let data_end = data_start.saturating_add(raw_len).min(bytes.len());
+        let payload = &bytes[data_start..data_end];
+        ctx.record_chunk(fourcc);
+
+        if matches!(fourcc, b"TOC1" | b"TOC0") {
+            parse_toc_chunk(payload, ctx.chunk_be, &mut ctx.toc_names);
+        } else if matches!(fourcc, b"E4Ma" | b"NAME") {
+            if let Some(name) = extract_clean_ascii(payload, 0, payload.len().min(32)) {
+                if name.len() >= 2 {
+                    ctx.bank_name = name;
                 }
             }
-            b"E4P1" | b"E4P2" | b"PRES" => {
-                let p = parse_e4p1_preset(payload, big_endian, *fallback_preset_id);
-                *fallback_preset_id = p.id.saturating_add(1).max(*fallback_preset_id + 1);
-                presets.push(p);
+        } else if is_sample_tag(fourcc) {
+            if let Some(s) = parse_sample_payload(payload, ctx.chunk_be, ctx.fallback_sample_id, ctx.path) {
+                ctx.insert_sample(s);
             }
-            _ => {}
+        } else if is_preset_tag(fourcc) {
+            let p = parse_e4p1_preset(payload, ctx.chunk_be, ctx.fallback_preset_id);
+            ctx.insert_preset(p);
+        } else if matches!(fourcc, b"FORM" | b"LIST" | b"CAT " | b"RIFF") && payload.len() >= 4 {
+            // CRITICAL: In real E-MU EOS .e4b banks, objects are frequently nested as:
+            //   `FORM <len> E3S1 <sample_data>` or `FORM <len> E4P1 <preset_data>`!
+            let inner_type = &payload[0..4];
+            let inner_body = &payload[4..];
+            ctx.record_chunk(inner_type);
+            if is_sample_tag(inner_type) {
+                if let Some(s) =
+                    parse_sample_payload(inner_body, ctx.chunk_be, ctx.fallback_sample_id, ctx.path)
+                {
+                    ctx.insert_sample(s);
+                }
+            } else if is_preset_tag(inner_type) {
+                let p = parse_e4p1_preset(inner_body, ctx.chunk_be, ctx.fallback_preset_id);
+                ctx.insert_preset(p);
+            } else if matches!(inner_type, b"E4Ma") {
+                if let Some(name) = extract_clean_ascii(inner_body, 0, inner_body.len().min(32)) {
+                    if name.len() >= 2 {
+                        ctx.bank_name = name;
+                    }
+                }
+            } else {
+                walk_iff_chunks(inner_body, ctx, depth + 1);
+            }
         }
 
-        let padded = chunk_len + (chunk_len & 1);
+        // Advance with IFF even-byte word alignment
+        let padded = raw_len + (raw_len & 1);
         let next_pos = data_start.saturating_add(padded);
         if next_pos <= pos {
             break;
         }
         pos = next_pos;
+    }
+}
+
+/// Deep scanner fallback: locates `E3S1` / `E4S1` / `E4P1` markers directly in the byte stream
+/// when an EOS bank uses sector padding or non-standard outer container lengths.
+fn deep_scan_e4b_chunks(bytes: &[u8], ctx: &mut ParseCtx<'_>) {
+    let mut pos = 12usize;
+    while pos + 12 <= bytes.len() {
+        let tag = &bytes[pos..pos + 4];
+        if is_sample_tag(tag) || is_preset_tag(tag) {
+            // Pattern A: preceded by `FORM <len>` (8 bytes before tag)
+            let form_wrapped = pos >= 8 && (&bytes[pos - 8..pos - 4] == b"FORM" || &bytes[pos - 8..pos - 4] == b"RIFF");
+            let (payload_start, payload_len) = if form_wrapped {
+                let len_be = u32::from_be_bytes([bytes[pos - 4], bytes[pos - 3], bytes[pos - 2], bytes[pos - 1]]) as usize;
+                let len_le = u32::from_le_bytes([bytes[pos - 4], bytes[pos - 3], bytes[pos - 2], bytes[pos - 1]]) as usize;
+                let max_rem = bytes.len() - pos;
+                let chosen = pick_valid_len(len_be, len_le, ctx.chunk_be, max_rem);
+                (pos + 4, chosen.saturating_sub(4))
+            } else {
+                let len_be = u32::from_be_bytes([bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]]) as usize;
+                let len_le = u32::from_le_bytes([bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]]) as usize;
+                let max_rem = bytes.len() - (pos + 8);
+                let chosen = pick_valid_len(len_be, len_le, ctx.chunk_be, max_rem);
+                (pos + 8, chosen)
+            };
+
+            if payload_len >= 24 && payload_start + payload_len <= bytes.len() {
+                let payload = &bytes[payload_start..payload_start + payload_len];
+                ctx.record_chunk(tag);
+                if is_sample_tag(tag) {
+                    if let Some(s) = parse_sample_payload(payload, ctx.chunk_be, ctx.fallback_sample_id, ctx.path) {
+                        ctx.insert_sample(s);
+                    }
+                } else if is_preset_tag(tag) && ctx.presets.is_empty() {
+                    let p = parse_e4p1_preset(payload, ctx.chunk_be, ctx.fallback_preset_id);
+                    ctx.insert_preset(p);
+                }
+                pos = payload_start + payload_len;
+                continue;
+            }
+        }
+        pos += 2;
+    }
+}
+
+fn pick_valid_len(len_be: usize, len_le: usize, prefer_be: bool, max_rem: usize) -> usize {
+    let be_ok = len_be >= 24 && len_be <= max_rem;
+    let le_ok = len_le >= 24 && len_le <= max_rem;
+    match (be_ok, le_ok) {
+        (true, false) => len_be,
+        (false, true) => len_le,
+        (true, true) => {
+            if prefer_be {
+                len_be
+            } else {
+                len_le
+            }
+        }
+        (false, false) => 0,
     }
 }
 
@@ -389,11 +579,10 @@ fn make_e4b_program(name: &str, zones: Vec<KeyZone>) -> ChannelProgram {
 
 /// Parses `TOC1` directory records (FourCC + object ID + ASCII label where present).
 fn parse_toc_chunk(payload: &[u8], big_endian: bool, toc_names: &mut HashMap<(String, u16), String>) {
-    // Scan for known object tags inside TOC1
     let mut i = 0usize;
     while i + 24 <= payload.len() {
         let tag = &payload[i..i + 4];
-        if matches!(tag, b"E4P1" | b"E4P2" | b"E4S1" | b"E4S2") {
+        if is_preset_tag(tag) || is_sample_tag(tag) {
             let tag_str = String::from_utf8_lossy(tag).to_string();
             let obj_id = read_u16(&payload[i + 4..i + 6], big_endian);
             if let Some(name) = extract_clean_ascii(payload, i + 8, 16) {
@@ -408,17 +597,18 @@ fn parse_toc_chunk(payload: &[u8], big_endian: bool, toc_names: &mut HashMap<(St
     }
 }
 
-/// Decodes an E-MU `E4S1` / `E4S2` sample chunk into a playable mono/stereo `SampleBuffer`.
-fn parse_e4s1_sample(
+/// Decodes an E-MU `E3S1` / `E4S1` / `SMPL` sample chunk into a playable mono/stereo `SampleBuffer`.
+fn parse_sample_payload(
     payload: &[u8],
     big_endian: bool,
     fallback_id: u16,
     bank_path: &Path,
 ) -> Option<ExtractedE4Sample> {
-    if payload.len() < 48 {
+    if payload.len() < 32 {
         return None;
     }
 
+    // Some E-MU E3S1/E4S1 chunks start with `[u16 id][16-byte name]`, while others start directly with sub-chunks (`SAMP`/`DATA`/`SSND`/`NAME`)
     let id_raw = read_u16(&payload[0..2], big_endian);
     let sample_id = if id_raw == 0 || id_raw > 9999 {
         fallback_id
@@ -426,58 +616,89 @@ fn parse_e4s1_sample(
         id_raw
     };
 
-    let name = extract_clean_ascii(payload, 2, 16)
-        .filter(|s| !s.is_empty())
+    let mut name = extract_clean_ascii(payload, 2, 16)
+        .filter(|s| s.len() >= 2 && !matches!(s.as_str(), "DATA" | "SSND" | "SAMP" | "SMPL"))
         .unwrap_or_else(|| format!("Sample_{:03}", sample_id));
 
-    // Check for nested audio data sub-chunk (`DATA` / `SSND` / `PCM `)
-    let (pcm_slice, detected_sr, is_stereo, loop_start, loop_end, loop_enabled, root_key) =
-        if let Some(sub_off) = find_subslice(&payload[18..payload.len().min(256)], b"DATA")
-            .or_else(|| find_subslice(&payload[18..payload.len().min(256)], b"SSND"))
-        {
-            let abs = 18 + sub_off;
-            let len = if abs + 8 <= payload.len() {
-                read_u32(&payload[abs + 4..abs + 8], big_endian) as usize
-            } else {
-                payload.len().saturating_sub(abs + 8)
-            };
-            let start = (abs + 8).min(payload.len());
-            let end = start.saturating_add(len).min(payload.len());
-            let sr = detect_sample_rate(&payload[18..abs], big_endian).unwrap_or(44100.0);
-            let rk = parse_note_from_filename(&name).unwrap_or(60);
-            (&payload[start..end], sr, false, 0usize, 0usize, false, rk)
-        } else {
-            // Canonical E-MU EOS E4S1 binary header (typical header sizes: 64..128 bytes before 16-bit PCM)
-            let header_end = payload.len().min(128);
-            let sr = detect_sample_rate(&payload[18..header_end], big_endian).unwrap_or(44100.0);
-
-            // Standard EOS E4S1 layout puts format/channels around bytes 20..28, sample length/loop in 28..64, PCM starting at offset 64 or 80 or 96
-            let mut pcm_offset = 64usize;
-            if payload.len() > 112 {
-                // Check if bytes 64..80 are still metadata zeros/small ints while PCM starts at 80 or 96
-                let energy_64 = slice_abs_delta(&payload[64..80], big_endian);
-                let energy_96 = slice_abs_delta(&payload[96..112], big_endian);
-                if energy_64 < 8 && energy_96 > 64 {
-                    pcm_offset = 96;
+    // Check if an explicit `NAME` sub-chunk exists inside the first 256 bytes
+    if let Some(noff) = find_subslice(&payload[..payload.len().min(256)], b"NAME") {
+        if noff + 8 < payload.len() {
+            let nlen = read_u32(&payload[noff + 4..noff + 8], big_endian) as usize;
+            if nlen >= 2 && nlen <= 64 && noff + 8 + nlen <= payload.len() {
+                if let Some(n) = extract_clean_ascii(payload, noff + 8, nlen) {
+                    name = n;
                 }
             }
-            pcm_offset = pcm_offset.min(payload.len());
+        }
+    }
 
-            // Check stereo channel flag commonly stored in EOS header (byte 22 or 23 == 2)
-            let stereo_hint = (payload.len() > 24 && (payload[22] == 2 || payload[23] == 2))
+    // Check for nested audio payload sub-chunk (`SAMP`, `DATA`, `SSND`, `PCM `, `SMPL`)
+    let probe_end = payload.len().min(512);
+    let sub_tag_off = find_subslice(&payload[4..probe_end], b"SAMP")
+        .or_else(|| find_subslice(&payload[4..probe_end], b"DATA"))
+        .or_else(|| find_subslice(&payload[4..probe_end], b"SSND"))
+        .or_else(|| find_subslice(&payload[4..probe_end], b"PCM "))
+        .or_else(|| find_subslice(&payload[4..probe_end], b"SMPL"))
+        .map(|o| o + 4);
+
+    let (pcm_slice, detected_sr, is_stereo, non_interleaved, loop_start, loop_end, loop_enabled, root_key) =
+        if let Some(abs) = sub_tag_off {
+            let sub_hdr = &payload[..abs];
+            let declared = if abs + 8 <= payload.len() {
+                let lb = u32::from_be_bytes([payload[abs + 4], payload[abs + 5], payload[abs + 6], payload[abs + 7]]) as usize;
+                let ll = u32::from_le_bytes([payload[abs + 4], payload[abs + 5], payload[abs + 6], payload[abs + 7]]) as usize;
+                let rem = payload.len().saturating_sub(abs + 8);
+                let picked = pick_valid_len(lb, ll, big_endian, rem);
+                if picked > 0 { picked } else { rem }
+            } else {
+                0
+            };
+            let start = (abs + 8).min(payload.len());
+            let end = start.saturating_add(declared).min(payload.len());
+            let sr = detect_sample_rate(sub_hdr, big_endian).unwrap_or(44100.0);
+            let rk = parse_note_from_filename(&name).unwrap_or(60);
+            let total_f = (end - start) / 2;
+            let (l_en, l_st, l_nd) = detect_loop_points(sub_hdr, big_endian, total_f);
+            (&payload[start..end], sr, false, false, l_st, l_nd, l_en, rk)
+        } else {
+            // Direct E-MU E3S1 / E4S1 binary header followed by 16-bit PCM waveform
+            let header_probe = payload.len().min(160);
+            let sr = detect_sample_rate(&payload[..header_probe], big_endian).unwrap_or(44100.0);
+
+            // Detect PCM offset: EOS E3S1/E4S1 headers are commonly 64, 72, 80, 96, or 112 bytes
+            let mut pcm_offset = 64usize.min(payload.len());
+            if payload.len() > 144 {
+                let e64 = slice_abs_delta(&payload[64..80], big_endian);
+                let e80 = slice_abs_delta(&payload[80..96], big_endian);
+                let e96 = slice_abs_delta(&payload[96..112], big_endian);
+                let e112 = slice_abs_delta(&payload[112..128], big_endian);
+                if e64 < 8 && e80 > 48 {
+                    pcm_offset = 80;
+                } else if e64 < 8 && e80 < 8 && e96 > 48 {
+                    pcm_offset = 96;
+                } else if e64 < 8 && e80 < 8 && e96 < 8 && e112 > 48 {
+                    pcm_offset = 112;
+                }
+            } else if payload.len() <= 64 {
+                pcm_offset = 24usize.min(payload.len());
+            }
+
+            // Detect stereo flag in EOS/E3S1 header (bytes 22..24 or 56..60 often store 2 = stereo)
+            let stereo_flag = payload.len() > 60
+                && (payload[22] == 2 || payload[23] == 2 || payload[56] == 2 || payload[57] == 2)
                 && ((payload.len() - pcm_offset) % 4 == 0);
 
-            let total_frames = if stereo_hint {
+            // E-MU E3S1 stereo samples are commonly non-interleaved (all L samples, then all R samples)
+            let non_interleaved = stereo_flag;
+            let total_frames = if stereo_flag {
                 (payload.len() - pcm_offset) / 4
             } else {
                 (payload.len() - pcm_offset) / 2
             };
 
-            // Attempt to read loop start / loop end from EOS header u32 pairs
             let (l_en, l_st, l_nd) =
-                detect_loop_points(&payload[18..pcm_offset], big_endian, total_frames);
+                detect_loop_points(&payload[18.min(pcm_offset)..pcm_offset], big_endian, total_frames);
 
-            // Root key: check name first (very reliable in E-MU libraries), else inspect header note byte
             let rk = parse_note_from_filename(&name).unwrap_or_else(|| {
                 if payload.len() > 36 && (24..=96).contains(&payload[35]) {
                     payload[35]
@@ -489,7 +710,8 @@ fn parse_e4s1_sample(
             (
                 &payload[pcm_offset..],
                 sr,
-                stereo_hint,
+                stereo_flag,
+                non_interleaved,
                 l_st,
                 l_nd,
                 l_en,
@@ -501,19 +723,27 @@ fn parse_e4s1_sample(
         return None;
     }
 
-    // Auto-verify 16-bit PCM endianness via smoothness heuristic (prevents byte-swapped white noise!)
+    // Auto-verify 16-bit PCM endianness via smoothness heuristic (prevents byte-swapped static!)
     let pcm_be = choose_pcm_endianness(pcm_slice, big_endian);
 
     let (left, right) = if is_stereo {
         let frames = pcm_slice.len() / 4;
         let mut l = Vec::with_capacity(frames);
         let mut r = Vec::with_capacity(frames);
-        for f in 0..frames {
-            let base = f * 4;
-            let sl = read_i16(&pcm_slice[base..base + 2], pcm_be) as f32 / 32768.0;
-            let sr_v = read_i16(&pcm_slice[base + 2..base + 4], pcm_be) as f32 / 32768.0;
-            l.push(sl);
-            r.push(sr_v);
+        if non_interleaved {
+            let half_bytes = frames * 2;
+            for f in 0..frames {
+                let bl = f * 2;
+                let br = half_bytes + f * 2;
+                l.push(read_i16(&pcm_slice[bl..bl + 2], pcm_be) as f32 / 32768.0);
+                r.push(read_i16(&pcm_slice[br..br + 2], pcm_be) as f32 / 32768.0);
+            }
+        } else {
+            for f in 0..frames {
+                let base = f * 4;
+                l.push(read_i16(&pcm_slice[base..base + 2], pcm_be) as f32 / 32768.0);
+                r.push(read_i16(&pcm_slice[base + 2..base + 4], pcm_be) as f32 / 32768.0);
+            }
         }
         (l, r)
     } else {
@@ -521,8 +751,7 @@ fn parse_e4s1_sample(
         let mut l = Vec::with_capacity(frames);
         for f in 0..frames {
             let base = f * 2;
-            let sl = read_i16(&pcm_slice[base..base + 2], pcm_be) as f32 / 32768.0;
-            l.push(sl);
+            l.push(read_i16(&pcm_slice[base..base + 2], pcm_be) as f32 / 32768.0);
         }
         (l, Vec::new())
     };
@@ -572,7 +801,7 @@ fn parse_e4p1_preset(payload: &[u8], big_endian: bool, fallback_id: u16) -> Extr
 
     let mut zones: Vec<ExtractedE4ZoneRef> = Vec::new();
 
-    // Look for nested `E4Z1` / `ZONE` sub-chunks or structured voice records inside `E4P1`
+    // Look for nested `E4Z1` / `ZONE` / `VOIC` sub-chunks inside `E4P1`
     let mut pos = 18usize;
     while pos + 8 <= payload.len() {
         let tag = &payload[pos..pos + 4];
@@ -682,22 +911,23 @@ fn detect_sample_rate(header: &[u8], big_endian: bool) -> Option<f32> {
     const COMMON_RATES: &[u32] = &[
         44100, 48000, 22050, 32000, 39062, 24000, 16000, 11025, 88200, 96000,
     ];
-    let mut i = 0usize;
-    while i + 4 <= header.len() {
-        let v = read_u32(&header[i..i + 4], big_endian);
-        if COMMON_RATES.contains(&v) {
-            return Some(v as f32);
+    for be in [big_endian, !big_endian] {
+        let mut i = 0usize;
+        while i + 4 <= header.len() {
+            let v = read_u32(&header[i..i + 4], be);
+            if COMMON_RATES.contains(&v) {
+                return Some(v as f32);
+            }
+            i += 2;
         }
-        i += 2;
-    }
-    // Also check u16 sample rates (common in compact EOS headers)
-    let mut j = 0usize;
-    while j + 2 <= header.len() {
-        let v = read_u16(&header[j..j + 2], big_endian) as u32;
-        if COMMON_RATES.contains(&v) {
-            return Some(v as f32);
+        let mut j = 0usize;
+        while j + 2 <= header.len() {
+            let v = read_u16(&header[j..j + 2], be) as u32;
+            if COMMON_RATES.contains(&v) {
+                return Some(v as f32);
+            }
+            j += 2;
         }
-        j += 2;
     }
     None
 }
@@ -748,7 +978,6 @@ fn choose_pcm_endianness(pcm: &[u8], default_be: bool) -> bool {
     if delta_be == 0 && delta_le == 0 {
         return default_be;
     }
-    // Switch only if the opposite endianness is dramatically smoother (> 2.5x smoother)
     if default_be {
         if delta_le * 5 < delta_be * 2 {
             false

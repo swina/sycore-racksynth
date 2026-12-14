@@ -230,8 +230,36 @@ fn load_channel_preset_from_path(path: &Path) -> Result<ChannelProgram, String> 
 }
 
 fn rehydrate_program_samples(prog: &mut ChannelProgram, base_dir: &Path) {
+    let mut e4b_cache: std::collections::HashMap<String, crate::e4b_importer::ParsedE4bBank> =
+        std::collections::HashMap::new();
+
     for z in &mut prog.zones {
-        if z.sample.is_some() || z.sample_path.is_empty() || z.sample_path.contains("#S") {
+        if z.sample.is_some() || z.sample_path.is_empty() {
+            continue;
+        }
+        // Direct E-MU .e4b sample reference (`<bank_path>#S<id>`)
+        if let Some((bank_str, sid_str)) = z.sample_path.rsplit_once("#S") {
+            if let Ok(sid) = sid_str.parse::<u16>() {
+                if !e4b_cache.contains_key(bank_str) {
+                    let p = Path::new(bank_str);
+                    let resolved = if p.is_absolute() && p.exists() {
+                        p.to_path_buf()
+                    } else {
+                        base_dir.join(bank_str)
+                    };
+                    if let Ok(parsed) = crate::e4b_importer::parse_e4b_bank(&resolved) {
+                        e4b_cache.insert(bank_str.to_string(), parsed);
+                    }
+                }
+                if let Some(parsed) = e4b_cache.get(bank_str) {
+                    if let Some(buf) = parsed.samples_by_id.get(&sid) {
+                        z.sample_frames = buf.len();
+                        z.sample_rate = buf.sample_rate as u32;
+                        z.preview_peaks = buf.preview_peaks.clone();
+                        z.sample = Some(std::sync::Arc::clone(buf));
+                    }
+                }
+            }
             continue;
         }
         let p = Path::new(&z.sample_path);

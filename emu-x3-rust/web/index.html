@@ -2254,38 +2254,67 @@ select:focus, input:focus { border-color: var(--phosphor); }
     }
   }
 
-  // Browser preview parser for .e4b FORM/E4B0 headers so browser testing also inspects real .e4b files!
+  // Browser preview parser for .e4b FORM/E4B0 headers (supports E3S1, E4S1, nested FORM objects, BE/LE chunk lengths)
   async function parseE4bInBrowser(file) {
     const buf = new Uint8Array(await file.arrayBuffer());
     const dv = new DataView(buf.buffer);
-    const str = (o, n) => String.fromCharCode(...buf.slice(o, o + n)).replace(/\0.*$/, '').trim();
+    const str = (o, n) => String.fromCharCode(...buf.slice(o, Math.min(buf.length, o + n))).replace(/\0.*$/, '').trim();
     const magic = str(0, 4);
-    const be = magic === 'FORM';
     if (magic !== 'FORM' && magic !== 'RIFF') throw new Error(`Not a valid E4B container (magic: ${magic})`);
-    let pos = 12;
+    const formType = str(8, 4);
+    const expected = buf.length - 8;
+    const sBe = dv.getUint32(4, false);
+    const sLe = dv.getUint32(4, true);
+    const be = Math.abs(sBe - expected) <= Math.abs(sLe - expected);
     const presets = [];
+    const counts = {};
     let sampleCount = 0;
-    while (pos + 8 <= buf.length) {
-      const fcc = str(pos, 4);
-      const len = dv.getUint32(pos + 4, !be);
-      const dStart = pos + 8;
-      if (fcc === 'E4P1' || fcc === 'E4P2') {
-        const pid = dv.getUint16(dStart, !be);
-        const name = str(dStart + 2, 16) || `Preset ${presets.length + 1}`;
-        presets.push({ index: presets.length, preset_id: pid, name, zone_count: Math.max(1, sampleCount) });
-      } else if (fcc === 'E4S1' || fcc === 'E4S2') {
-        sampleCount += 1;
+
+    const walk = (start, end, depth) => {
+      if (depth > 3) return;
+      let pos = start;
+      while (pos + 8 <= end) {
+        const fcc = str(pos, 4);
+        const len = dv.getUint32(pos + 4, !be);
+        const dStart = pos + 8;
+        if (len > end - dStart + 4) break;
+        counts[fcc] = (counts[fcc] || 0) + 1;
+        if (fcc === 'E4P1' || fcc === 'E4P2' || fcc === 'E4P0') {
+          const pid = dv.getUint16(dStart, !be);
+          const name = str(dStart + 2, 16) || `Preset ${presets.length + 1}`;
+          presets.push({ index: presets.length, preset_id: pid, name, zone_count: 1 });
+        } else if (fcc === 'E3S1' || fcc === 'E3S2' || fcc === 'E4S1' || fcc === 'E4S2' || fcc === 'SMPL' || fcc === 'SAMP') {
+          sampleCount += 1;
+        } else if ((fcc === 'FORM' || fcc === 'LIST' || fcc === 'CAT ') && len >= 4) {
+          const inner = str(dStart, 4);
+          counts[inner] = (counts[inner] || 0) + 1;
+          if (inner === 'E4P1' || inner === 'E4P2' || inner === 'E4P0') {
+            const pid = dv.getUint16(dStart + 4, !be);
+            const name = str(dStart + 6, 16) || `Preset ${presets.length + 1}`;
+            presets.push({ index: presets.length, preset_id: pid, name, zone_count: 1 });
+          } else if (inner === 'E3S1' || inner === 'E3S2' || inner === 'E4S1' || inner === 'E4S2' || inner === 'SMPL' || inner === 'SAMP') {
+            sampleCount += 1;
+          } else {
+            walk(dStart + 4, Math.min(end, dStart + len), depth + 1);
+          }
+        }
+        const nextPos = dStart + len + (len & 1);
+        if (nextPos <= pos) break;
+        pos = nextPos;
       }
-      pos = dStart + len + (len & 1);
-      if (len === 0 && fcc === '') break;
-    }
+    };
+    walk(12, buf.length, 0);
+
+    presets.forEach((p) => { p.zone_count = Math.max(1, Math.round(sampleCount / Math.max(1, presets.length))); });
     if (presets.length === 0) {
       presets.push({ index: 0, preset_id: 0, name: file.name.replace(/\.e4b$/i, ''), zone_count: Math.max(1, sampleCount) });
     }
+    const chunkStr = Object.entries(counts).map(([k, v]) => `${k}:${v}`).join(', ');
     return {
       bank_name: file.name.replace(/\.e4b$/i, ''),
       file_path: file.name,
       sample_count: sampleCount,
+      detected_chunks: `${magic}/${formType} (${be ? 'BE' : 'LE'}) | ${chunkStr}`,
       presets,
     };
   }
@@ -2293,8 +2322,9 @@ select:focus, input:focus { border-color: var(--phosphor); }
   function openE4bBrowserModal(summary) {
     browserE4bBank = summary;
     document.getElementById('modal-e4b-title').textContent = `E-MU .E4B BANK — ${summary.bank_name}`;
+    const chunksInfo = summary.detected_chunks ? `  |  CHUNKS: ${summary.detected_chunks}` : '';
     document.getElementById('modal-e4b-meta').textContent =
-      `FILE: ${summary.file_path}  |  ${summary.presets.length} PRESETS  |  ${summary.sample_count} EXTRACTED PCM SAMPLES`;
+      `FILE: ${summary.file_path}  |  ${summary.presets.length} PRESETS  |  ${summary.sample_count} EXTRACTED PCM SAMPLES${chunksInfo}`;
 
     const list = document.getElementById('modal-e4b-list');
     list.innerHTML = summary.presets.map((pr) => `
