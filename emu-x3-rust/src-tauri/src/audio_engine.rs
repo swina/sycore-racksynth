@@ -1376,6 +1376,14 @@ impl AudioEngine {
                     bpm: (self.telemetry.bpm_hundredths.load(Ordering::Relaxed) as f32) / 100.0,
                     sample_rate: chosen_sr as f32,
                     voice_pool: VoicePool::new(self.sample_gc_tx.clone()),
+                    insert_fx1: (0..NUM_CHANNELS)
+                        .map(|_| InsertFxProcessor::new(chosen_sr as f32))
+                        .collect(),
+                    insert_fx2: (0..NUM_CHANNELS)
+                        .map(|_| InsertFxProcessor::new(chosen_sr as f32))
+                        .collect(),
+                    ch_lfo1: std::array::from_fn(|i| LfoState::new(0x1337_0001 + (i as u32) * 17)),
+                    ch_lfo2: std::array::from_fn(|i| LfoState::new(0x55AA_0003 + (i as u32) * 29)),
                     aux_a: AuxDelayChorus::new(chosen_sr as f32),
                     aux_b: AuxReverb::new(chosen_sr as f32),
                     cmd_rx: rx_retry,
@@ -1419,6 +1427,7 @@ impl AudioEngine {
     }
 }
 
+#[allow(unreachable_patterns)]
 fn host_id_name(id: HostId) -> String {
     match id {
         #[cfg(target_os = "windows")]
