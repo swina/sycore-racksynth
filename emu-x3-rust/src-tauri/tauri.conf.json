@@ -11,8 +11,8 @@
     "windows": [
       {
         "title": "SY.CORE Z-16 — 16-Channel Multitimbral Z-Plane Sampler & Synthesizer",
-        "width": 1520,
-        "height": 940,
+        "width": 1200,
+        "height": 800,
         "minWidth": 1180,
         "minHeight": 740,
         "resizable": true,
